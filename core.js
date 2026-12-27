@@ -72,26 +72,57 @@ export function monthSummary(items, year, month) {
   const days = {};
   let total = 0;
   let running = 0;
+  let distance = 0;
   for (const i of list) {
     const d = new Date(i.start).getDate();
     days[d] = (days[d] || 0) + 1;
+    distance += i.gps?.m || 0;
     for (const [type, sec] of Object.entries(i.done)) {
       total += sec;
       if (type === 'correr' || type === 'tiro') running += sec;
     }
   }
-  return { count: list.length, total, running, days, items: list };
+  return { count: list.length, total, running, distance, days, items: list };
 }
 
-const validLog = (i) => i && /^[\w-]{1,64}$/.test(i.id) && Number.isFinite(i.start) && typeof i.name === 'string'
-  && i.done && typeof i.done === 'object' && Object.entries(i.done).every(([k, v]) => k in TYPES && Number.isFinite(v) && v >= 0);
+// Os mesmos limites de firestore.rules: o que passa aqui também passa na conta.
+const DAY = 86400;
+const validId = (id) => typeof id === 'string' && /^[\w-]{1,64}$/.test(id);
+const amount = (v, max) => Number.isFinite(v) && v >= 0 && v <= max;
+const isMap = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const byType = (o, ok) => isMap(o) && Object.entries(o).every(([k, v]) => Object.hasOwn(TYPES, k) && ok(v));
+const validLog = (i) => isMap(i) && validId(i.id) && Number.isInteger(i.start) && i.start > 0 && i.start < 4102444800000
+  && typeof i.name === 'string' && byType(i.done, (v) => amount(v, DAY));
+const validGps = (g) => isMap(g) && amount(g.m, 1e6) && amount(g.moving, DAY)
+  && byType(g.by, (v) => isMap(v) && amount(v.m, 1e6) && amount(v.s, DAY));
+const cleanGps = (g) => ({
+  m: g.m, moving: g.moving, by: Object.fromEntries(Object.entries(g.by).map(([k, v]) => [k, { m: v.m, s: v.s }])),
+});
 
 /** Junta uma cópia ao registro atual, sem repetir treinos. */
 export function mergeLogs(current, incoming) {
   if (!Array.isArray(incoming)) throw new Error('registro inválido');
   const ids = new Set(current.map((i) => i.id));
   const fresh = incoming.filter((i) => validLog(i) && !ids.has(i.id) && ids.add(i.id));
-  return [...current, ...fresh.map(({ id, start, name, done, completed }) => ({ id, start, name: name.slice(0, 40), done, completed: completed === true }))];
+  return [...current, ...fresh.map(({ id, start, name, done, completed, gps }) => ({
+    id, start, name: name.slice(0, 40), done, completed: completed === true, ...(validGps(gps) && { gps: cleanGps(gps) }),
+  }))];
+}
+
+const BLOCKS = ['correr', 'caminhar', 'tiro'];
+const whole = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+const validWorkout = (w) => isMap(w) && validId(w.id) && typeof w.name === 'string' && whole(w.warmup, 0, 5999)
+  && whole(w.cooldown, 0, 5999) && whole(w.repeats, 1, 50) && Array.isArray(w.blocks) && w.blocks.length > 0
+  && w.blocks.length <= 100 && w.blocks.every((b) => isMap(b) && BLOCKS.includes(b.type) && whole(b.dur, 5, 5999));
+
+/** Acrescenta os treinos montados de uma cópia; o que já existe aqui fica como está. */
+export function mergeWorkouts(current, incoming) {
+  if (!Array.isArray(incoming)) return current;
+  const ids = new Set(current.map((w) => w.id));
+  const fresh = incoming.filter((w) => validWorkout(w) && !ids.has(w.id) && ids.add(w.id));
+  return [...current, ...fresh.map(({ id, name, warmup, cooldown, repeats, blocks }) => ({
+    id, name: name.slice(0, 40), warmup, cooldown, repeats, blocks: blocks.map(({ type, dur }) => ({ type, dur })),
+  }))];
 }
 
 /**

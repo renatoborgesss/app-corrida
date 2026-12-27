@@ -1,7 +1,7 @@
 // Troque a versão aqui e no rodapé do index.html sempre que publicar arquivos novos.
-const CACHE = 'ritmo-v6';
+const CACHE = 'ritmo-v7';
 const FILES = [
-  './', 'index.html', 'app.css', 'app.js', 'core.js', 'cloud.js', 'firebase.js', 'manifest.webmanifest',
+  './', 'index.html', 'app.css', 'app.js', 'core.js', 'gps.js', 'tracks.js', 'cloud.js', 'firebase.js', 'manifest.webmanifest',
   'fonts/barlow-condensed-latin-500-normal.woff2',
   'fonts/barlow-condensed-latin-700-normal.woff2',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',

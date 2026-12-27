@@ -27,7 +27,7 @@ export function connect(onUser) {
       signIn: () => fb.signInWithPopup(auth, new fb.GoogleAuthProvider()),
       signOut: () => fb.signOut(auth),
       list: async (uid) => (await fb.getDocs(runs(uid))).docs.map((d) => ({ id: d.id, ...d.data() })),
-      put: (uid, { id, start, name, done, completed }) => fb.setDoc(fb.doc(runs(uid), id), { start, name, done, completed }),
+      put: (uid, { id, start, name, done, completed, gps }) => fb.setDoc(fb.doc(runs(uid), id), { start, name, done, completed, ...(gps && { gps }) }),
       remove: (uid, id) => fb.deleteDoc(fb.doc(runs(uid), id)),
     };
   }).catch((e) => { ready = null; throw e; });

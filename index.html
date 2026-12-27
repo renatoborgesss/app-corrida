@@ -2,6 +2,8 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://apis.google.com; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com; frame-src https://app-corrida-52117.firebaseapp.com; img-src 'self'; style-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Ritmo</title>
 <meta name="description" content="Monte treinos de corrida, caminhada e tiro com avisos sonoros.">
@@ -30,6 +32,7 @@
     <div><h2 id="month-name"></h2><p id="month-count"></p><p id="month-where"></p></div>
     <button id="open-log" class="btn">Ver registro</button>
   </section>
+  <label class="check"><input type="checkbox" id="use-gps"><span><b>Medir distância com GPS</b><small>Só com a tela acesa e o Ritmo aberto. Desligue na esteira.</small></span></label>
   <ul id="list" class="cards"></ul>
   <section class="note">
     <h2>Antes de sair</h2>
@@ -43,7 +46,7 @@
     <p>No iPhone, abra no Safari, toque em Compartilhar e em “Adicionar à Tela de Início”. No Android, abra o menu do Chrome e toque em “Instalar app”.</p>
     <p>Instale antes de começar a registrar: o app instalado guarda os dados separado do navegador, e o Safari pode apagar os dados de um site que você fica dias sem abrir.</p>
   </section>
-  <p id="version">Versão 6</p>
+  <p id="version">Versão 7</p>
 </main>
 
 <main id="editor" hidden>
@@ -71,6 +74,7 @@
     <p id="acc-text"></p>
     <button id="acc-in" class="btn dark" hidden>Entrar com Google</button>
     <button id="acc-out" class="btn" hidden>Sair</button>
+    <button id="acc-wipe" class="btn" hidden>Apagar os treinos deste aparelho</button>
     <p id="acc-msg" role="status"></p>
   </section>
   <div class="monthnav"><button id="log-prev" class="btn" aria-label="Mês anterior">‹</button><h2 id="log-month" aria-live="polite"></h2><button id="log-next" class="btn" aria-label="Próximo mês">›</button></div>
@@ -80,7 +84,8 @@
   <ul id="log-list" class="cards"></ul>
   <section class="note">
     <h2>Cópia de segurança</h2>
-    <p>Sem entrar na conta, o registro fica só neste aparelho. Salve uma cópia de vez em quando para não perder.</p>
+    <p>As rotas ficam só neste aparelho, e sem entrar na conta o registro também. Salve uma cópia de vez em quando para não perder.</p>
+    <p>O arquivo inclui treinos, registro e rotas. Uma rota pode mostrar onde você mora: guarde em lugar privado.</p>
     <div class="row"><button id="export" class="btn">Salvar cópia</button><button id="import" class="btn">Restaurar cópia</button></div>
     <input id="import-file" type="file" accept="application/json,.json" hidden>
     <p id="backup-msg" role="status"></p>
@@ -96,6 +101,8 @@
     <p id="phase"></p>
     <p id="clock" role="timer"></p>
     <p id="next"></p>
+    <div id="gps" hidden><p><b id="gps-km">0,00</b> <span>km</span></p><p><b id="gps-pace">–</b> <span>min/km</span></p></div>
+    <p id="gps-msg" role="status"></p>
     <p id="warn" role="status"></p>
   </div>
   <div id="pl-strip" class="strip"><i id="head"></i></div>

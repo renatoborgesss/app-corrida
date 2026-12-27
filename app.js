@@ -1,4 +1,6 @@
-import { LEAD, TYPES, buildPhases, buildCues, totalOf, phaseAt, fmt, addSpan, monthSummary, mergeLogs, applyRemote } from './core.js';
+import { LEAD, TYPES, buildPhases, buildCues, totalOf, phaseAt, fmt, addSpan, monthSummary, mergeLogs, mergeWorkouts, applyRemote } from './core.js';
+import { createTrack, fmtKm, fmtPace, cleanPoints, GAP } from './gps.js';
+import { saveTrack, loadTrack, allTracks, dropTrack } from './tracks.js';
 import { connect } from './cloud.js';
 
 const $ = (id) => document.getElementById(id);
@@ -93,11 +95,17 @@ let account = load('conta', null); // { uid, email } de quem entrou
 let removed = load('apagados', []); // [{ id, uid }] ainda não apagados na conta
 
 /** Devolve o item gravado, ou null se foi curto demais. */
-function record({ w, startedAt, done, completed }) {
-  if (sum(done) < MIN_LOG) return null;
+function record({ w, startedAt, done, completed, id, track }) {
+  if (sum(done) < MIN_LOG) {
+    if (id) dropTrack(id).catch(() => {});
+    return null;
+  }
+  const gps = track?.summary();
+  if (gps) saveTrack(id, track.save()).then(readRoutes, routeFailed);
   const item = {
-    id: uid(), start: startedAt, name: w.name, completed,
+    id: id ?? uid(), start: startedAt, name: w.name, completed,
     done: Object.fromEntries(Object.entries(done).map(([k, v]) => [k, Math.round(v)])),
+    ...(gps && { gps }),
   };
   logs.push(item);
   saveLogs();
@@ -119,7 +127,7 @@ function renderLog(y, m) {
   $('log-month').textContent = monthName(y, m);
   $('log-next').disabled = y === now.getFullYear() && m === now.getMonth();
   $('log-count').textContent = countText(s.count);
-  $('log-time').textContent = s.count ? `${fmt(s.total)} no total, ${fmt(s.running)} correndo` : 'Nenhum treino neste mês.';
+  $('log-time').textContent = s.count ? `${fmt(s.total)} no total, ${fmt(s.running)} correndo${s.distance ? `, ${fmtKm(s.distance)} km` : ''}` : 'Nenhum treino neste mês.';
   const blanks = Array.from({ length: new Date(y, m, 1).getDay() }, () => el('span'));
   const days = Array.from({ length: new Date(y, m + 1, 0).getDate() }, (_, i) => {
     const n = s.days[i + 1] || 0;
@@ -135,6 +143,7 @@ function renderLog(y, m) {
       const gone = logs.find((x) => x.id === it.id);
       if (gone?.up) { removed.push({ id: it.id, uid: gone.up }); save('apagados', removed); }
       logs = logs.filter((x) => x.id !== it.id);
+      dropTrack(it.id).catch(() => {});
       saveLogs();
       renderLog(y, m);
       sync();
@@ -142,17 +151,35 @@ function renderLog(y, m) {
     const when = new Date(it.start).toLocaleString('pt-BR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
     return el('li', {},
       el('div', { className: 'head' }, el('b', { textContent: it.name }), el('span', { textContent: fmt(sum(it.done)) })),
+      ...(it.gps ? [el('p', { className: 'dist', textContent: gpsText(it.gps) })] : []),
       el('div', { className: 'foot' }, el('p', { textContent: it.completed ? when : `${when}, encerrado antes do fim` }), del));
   }));
+}
+/** Distância, ritmo médio em movimento e ritmo só correndo. */
+function gpsText({ m, moving, by }) {
+  const fast = ['correr', 'tiro'].map((t) => by[t]).filter(Boolean);
+  const running = fast.reduce((a, b) => a + b.s, 0) / (fast.reduce((a, b) => a + b.m, 0) / 1000);
+  const parts = [`${fmtKm(m)} km`];
+  if (moving) parts.push(`${fmtPace(moving / (m / 1000))} por km`);
+  if (fast.length) parts.push(`correndo ${fmtPace(running)}`);
+  return parts.join(', ');
 }
 const shift = (d) => { const t = new Date(view.y, view.m + d, 1); openLog(t.getFullYear(), t.getMonth()); };
 $('log-prev').onclick = () => shift(-1);
 $('log-next').onclick = () => shift(1);
 $('log-back').onclick = () => renderHome();
-$('open-log').onclick = $('see-log').onclick = () => { const n = new Date(); $('backup-msg').textContent = $('acc-msg').textContent = ''; reach().catch(() => {}); openLog(n.getFullYear(), n.getMonth()); };
+$('open-log').onclick = $('see-log').onclick = () => { const n = new Date(); $('backup-msg').textContent = $('acc-msg').textContent = ''; reach().catch(() => {}); readRoutes(); openLog(n.getFullYear(), n.getMonth()); };
+
+// As rotas são lidas ao abrir o registro: o iPhone só abre o compartilhamento direto do toque.
+let routes = [];
+const readRoutes = () => allTracks().then((all) => {
+  const known = new Set(logs.map((i) => i.id));
+  routes = all.filter((t) => known.has(t.id)).map(({ id, points }) => ({ id, points }));
+}).catch(() => { routes = null; });
 
 $('export').onclick = async () => {
-  const file = new File([JSON.stringify({ app: 'ritmo', v: 1, items: logs.map(({ up, ...i }) => i), workouts }, null, 1)], 'ritmo-registro.json', { type: 'application/json' });
+  $('backup-msg').textContent = routes ? '' : 'Não consegui ler as rotas. A cópia vai sem elas.';
+  const file = new File([JSON.stringify({ app: 'ritmo', v: 2, items: logs.map(({ up, ...i }) => i), workouts, routes: routes ?? [] })], 'ritmo-registro.json', { type: 'application/json' });
   if (navigator.canShare?.({ files: [file] })) {
     await navigator.share({ files: [file] }).catch(() => {});
   } else {
@@ -169,15 +196,28 @@ $('import-file').onchange = async () => {
   try {
     const data = JSON.parse(await file.text());
     if (data.app !== 'ritmo') throw new Error('outro arquivo');
-    const before = logs.length;
+    const had = new Set(logs.map((i) => i.id));
     logs = mergeLogs(logs, data.items);
     saveLogs();
+    // Aparelho novo: os treinos de exemplo dão lugar aos da cópia.
+    const plans = workouts.length;
+    const mine = mergeWorkouts(load('treinos', null) ?? [], data.workouts);
+    if (mine.length) { workouts = mine; save('treinos', workouts); }
+    let lost = 0;
+    const known = new Set(logs.map((i) => i.id));
+    const here = new Set((await allTracks().catch(() => [])).map((t) => t.id));
+    for (const r of Array.isArray(data.routes) ? data.routes : []) {
+      if (!known.has(r?.id) || here.has(r.id)) continue;
+      const points = cleanPoints(r.points);
+      if (points) await saveTrack(r.id, { points }).catch(() => { lost++; }); else lost++;
+    }
+    readRoutes();
     const back = new Set(logs.map((i) => i.id));
     removed = removed.filter((i) => !back.has(i.id));
     save('apagados', removed);
     renderLog(view.y, view.m);
     sync();
-    $('backup-msg').textContent = `Cópia restaurada: ${countText(logs.length - before)} a mais no registro.`;
+    $('backup-msg').textContent = `Cópia restaurada: ${countText(logs.filter((i) => !had.has(i.id)).length)} a mais no registro.${lost ? ` Rotas que não puderam ser lidas: ${lost}.` : ''}`;
   } catch {
     $('backup-msg').textContent = 'Esse arquivo não é uma cópia do Ritmo.';
   }
@@ -213,6 +253,7 @@ function renderAccount() {
   $('acc-in').disabled = !cloud;
   $('acc-out').hidden = !account;
   $('acc-out').disabled = !cloud;
+  $('acc-wipe').hidden = !!account || !left || !logs.some((i) => i.up === left);
 }
 
 /** Atualiza só o que está na tela, sem mexer na rolagem. */
@@ -240,13 +281,23 @@ async function sync() {
     const gone = new Set([...removed.map((i) => i.id), ...[...before].filter((id) => !logs.some((i) => i.id === id))]);
     logs = applyRemote(logs, remote.filter((i) => !gone.has(i.id)), uid);
     saveLogs();
+    // Apagado em outro aparelho: a rota daqui sai junto.
+    const stay = new Set(logs.map((i) => i.id));
+    before.forEach((id) => { if (!stay.has(id)) dropTrack(id).catch(() => {}); });
+    let refused = 0;
     for (const item of logs.filter((i) => !i.up)) {
-      await cloud.put(uid, item);
+      try { await cloud.put(uid, item); } catch (e) {
+        // Item recusado pela conta não pode travar os seguintes; falta de rede para tudo.
+        if (!['permission-denied', 'invalid-argument'].includes(e.code)) throw e;
+        console.warn('recusado', item.id, e.code);
+        refused++;
+        continue;
+      }
       if (logs.some((i) => i.id === item.id)) logs = logs.map((i) => (i.id === item.id ? { ...i, up: uid } : i));
       else { removed.push({ id: item.id, uid }); save('apagados', removed); syncAgain = true; }
       saveLogs();
     }
-    $('acc-msg').textContent = '';
+    $('acc-msg').textContent = refused ? `A conta recusou ${countText(refused)}. Continua salvo neste aparelho.` : '';
   } catch (e) {
     console.warn('sync', e);
     $('acc-msg').textContent = 'Não consegui falar com a conta agora. Tento de novo quando você voltar ao app com internet.';
@@ -274,7 +325,27 @@ $('acc-in').onclick = () => {
     }[e.code] ?? `Não consegui entrar (${e.code ?? e.message}).`;
   }).finally(() => clearTimeout(slow));
 };
-$('acc-out').onclick = () => cloud.signOut().catch(() => { $('acc-msg').textContent = 'Não consegui sair agora.'; });
+let left = null; // conta de quem acabou de sair, para oferecer a limpeza
+$('acc-out').onclick = () => {
+  const who = account?.uid;
+  cloud.signOut().then(() => {
+    left = who;
+    $('acc-wipe').textContent = 'Apagar os treinos deste aparelho';
+    $('acc-msg').textContent = 'Você saiu. Os treinos e as rotas continuam neste aparelho.';
+    renderAccount();
+  }, () => { $('acc-msg').textContent = 'Não consegui sair agora.'; });
+};
+$('acc-wipe').onclick = () => {
+  const b = $('acc-wipe');
+  if (b.textContent !== 'Apagar mesmo? As rotas só existem aqui') { b.textContent = 'Apagar mesmo? As rotas só existem aqui'; return; }
+  const gone = logs.filter((i) => i.up === left);
+  logs = logs.filter((i) => i.up !== left);
+  saveLogs();
+  gone.forEach((i) => dropTrack(i.id).catch(() => {}));
+  left = null;
+  refresh();
+  $('acc-msg').textContent = 'Treinos apagados deste aparelho. Os que já estavam na sua conta continuam lá.';
+};
 addEventListener('online', () => sync());
 document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
 
@@ -459,7 +530,7 @@ async function testSound() {
     log.estadoSessao = session?.state ?? '-';
   }
   log.nivel = peak.toFixed(2);
-  report = `Ritmo v6 | ${Object.entries(log).map(([k, v]) => `${k}: ${v}`).join(' | ')} | instalado: ${standalone} | ${navigator.userAgent}`;
+  report = `Ritmo v7 | ${Object.entries(log).map(([k, v]) => `${k}: ${v}`).join(' | ')} | instalado: ${standalone} | ${navigator.userAgent}`;
   $('diag').textContent = report;
   $('diag-box').hidden = false;
   if (!ok || peak < 0.05) {
@@ -491,6 +562,55 @@ function letSleep() {
   wake = null;
 }
 
+/* ---------- GPS ----------
+   O navegador só entrega posição com o app visível, por isso a tela fica acesa. */
+let watch = null;
+let gpsError = '';
+$('use-gps').checked = load('gps', true);
+$('use-gps').onchange = () => save('gps', $('use-gps').checked);
+
+function watchGps() {
+  stopGps();
+  if (!run?.track) return;
+  if (!navigator.geolocation) { gpsError = 'Este navegador não tem GPS'; return; }
+  watch = navigator.geolocation.watchPosition(onPosition, (e) => {
+    gpsError = e.code === 1 ? 'GPS sem permissão. Libere a localização nos Ajustes' : '';
+  }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+}
+function stopGps() {
+  if (watch !== null) navigator.geolocation.clearWatch(watch);
+  watch = null;
+}
+function onPosition({ coords, timestamp }) {
+  gpsError = '';
+  const pos = run ? position() : -1;
+  if (!run?.track || run.paused || pos < 0 || pos >= run.total) return;
+  if (Date.now() - timestamp > GAP * 1000) return; // posição velha, de antes de abrir
+  run.track.add({ t: Date.now() / 1000, lat: coords.latitude, lon: coords.longitude, acc: coords.accuracy },
+    run.phases[phaseAt(run.phases, pos)].type);
+}
+const routeFailed = (e) => { console.warn('rota', e); notice('A distância foi salva, mas não consegui guardar a rota.'); };
+
+/** Guarda a rota parcial: se o iPhone fechar o app, perde no máximo 15 segundos. */
+function keepRoute() {
+  if (!run?.track || Date.now() - run.kept < 15000) return;
+  run.kept = Date.now();
+  persist();
+  saveTrack(run.id, run.track.save()).catch((e) => console.warn('rota', e));
+}
+
+function drawGps() {
+  const { track } = run;
+  $('gps').hidden = !track;
+  if (!track) return;
+  const now = Date.now() / 1000;
+  const quiet = track.silence(now);
+  $('gps-km').textContent = fmtKm(track.distance);
+  $('gps-pace').textContent = fmtPace(run.paused ? null : track.pace(now));
+  $('gps-msg').textContent = gpsError || (run.paused || position() < 0 ? ''
+    : quiet === null ? 'Procurando o GPS' : quiet > GAP ? 'GPS sem sinal. A distância parou de contar' : '');
+}
+
 /* ---------- Treino em andamento ----------
    A posição sai do relógio do aparelho, então não atrasa se a página engasgar. */
 let run = null; // { w, phases, cues, total, anchor, paused, at, nextCue, shown }
@@ -499,7 +619,7 @@ let relock;
 
 const position = () => (run.paused ? run.at : (Date.now() - run.anchor) / 1000);
 const persist = () => save('andamento', {
-  w: run.w, anchor: run.anchor, paused: run.paused, at: run.at, startedAt: run.startedAt, done: run.done, mark: run.mark,
+  w: run.w, anchor: run.anchor, paused: run.paused, at: run.at, startedAt: run.startedAt, done: run.done, mark: run.mark, id: run.id, gps: !!run.track,
 });
 
 /** Soma o tempo realmente feito desde a última marca; blocos pulados não entram. */
@@ -531,10 +651,12 @@ function begin(w, button) {
 
 async function start(w, saved) {
   const phases = buildPhases(w);
+  const id = saved?.id ?? uid();
+  const track = (saved ? saved.gps : $('use-gps').checked) ? createTrack() : null;
   run = {
     w: structuredClone(w), phases, cues: buildCues(phases), total: totalOf(phases),
     anchor: Date.now() + LEAD * 1000, paused: false, at: -LEAD, nextCue: 0, shown: null,
-    startedAt: Date.now(), done: {}, mark: 0,
+    startedAt: Date.now(), done: {}, mark: 0, id, track, kept: Date.now(),
     ...(saved && { anchor: saved.anchor, paused: saved.paused, at: saved.at, startedAt: saved.startedAt, done: saved.done, mark: saved.mark }),
   };
   const mine = run;
@@ -544,6 +666,13 @@ async function start(w, saved) {
   setLocked(!run.paused);
   const audio = unlockAudio().catch(() => false);
   keepAwake();
+  gpsError = '';
+  if (saved && track) {
+    const old = await loadTrack(id).catch(() => null);
+    if (run !== mine) return;
+    if (old) mine.track = createTrack(old);
+  }
+  watchGps();
   if (!saved) {
     // Segura a contagem até o som estar pronto.
     run.paused = true;
@@ -567,6 +696,7 @@ function seek(pos) {
   silence();
   logTime(position());
   run.mark = Math.max(0, pos);
+  if (run.paused) run.track?.cut();
   run.at = pos;
   run.anchor = Date.now() - pos * 1000;
   run.nextCue = run.cues.findIndex((c) => c.t >= pos - 0.05);
@@ -585,6 +715,7 @@ function tick() {
     }
   }
   if (!run.paused) logTime(pos);
+  keepRoute();
   if (pos >= run.total) finish();
   else draw();
 }
@@ -612,6 +743,7 @@ function draw() {
   $('left').textContent = `Faltam ${fmt(Math.ceil(run.total - Math.max(0, pos)))}`;
   $('head').style.width = `${Math.max(0, pos / run.total) * 100}%`;
   $('pause').textContent = run.paused ? 'Continuar' : 'Pausar';
+  drawGps();
   $('mini').dataset.phase = p?.type ?? 'aquecer';
   $('mini-phase').textContent = $('phase').textContent;
   $('mini-next').textContent = run.paused ? 'Pausado. Voltar ao timer' : soundOff() ? 'Som interrompido. Toque aqui' : 'Voltar ao timer';
@@ -645,6 +777,7 @@ $('browse').onclick = () => renderHome();
 function finish() {
   clearInterval(timer);
   letSleep();
+  stopGps();
   localStorage.removeItem('andamento');
   const total = run.total;
   const item = record({ ...run, completed: true });
@@ -661,7 +794,12 @@ function finish() {
   } else {
     $('next').textContent = 'Não foi salvo no registro: só contam treinos de 1 minuto ou mais';
   }
-  $('warn').textContent = $('left').textContent = '';
+  $('warn').textContent = $('left').textContent = $('gps-msg').textContent = '';
+  $('gps').hidden = !item?.gps;
+  if (item?.gps) {
+    $('gps-km').textContent = fmtKm(item.gps.m);
+    $('gps-pace').textContent = fmtPace(item.gps.moving / (item.gps.m / 1000));
+  }
   $('head').style.width = '100%';
   $('pause').textContent = 'Voltar aos treinos';
   $('see-log').hidden = false;
@@ -689,6 +827,7 @@ function endRun() {
   clearTimeout(relock);
   silence();
   letSleep();
+  stopGps();
   run = null;
   localStorage.removeItem('andamento');
 }
@@ -744,6 +883,7 @@ $('lock').onclick = () => setLocked(true);
 $('pause').onclick = () => {
   if (!run) { renderHome(); return; }
   if (run.paused) {
+    run.anchor = Date.now() - run.at * 1000; // o tempo parado não conta como treino
     run.paused = false;
     seek(run.at);
     const at = run;
@@ -782,21 +922,24 @@ document.addEventListener('visibilitychange', () => {
     seek(position());
     ctx?.resume?.().catch(() => {});
     keepAwake();
+    watchGps();
   }
   tick();
 });
 
-$('resume-yes').onclick = () => {
+$('resume-yes').onclick = async () => {
   const s = savedSession();
   if (!s) { renderHome(); return; }
   if (!s.ended) { start(s.w, s); return; }
   const phases = buildPhases(s.w);
   addSpan(phases, s.mark, totalOf(phases), s.done);
-  record({ ...s, completed: true });
+  const old = s.gps && await loadTrack(s.id).catch(() => null);
+  if (!savedSession()) return;
+  record({ ...s, completed: true, track: old ? createTrack(old) : null });
   localStorage.removeItem('andamento');
   renderHome();
 };
-$('resume-no').onclick = () => { localStorage.removeItem('andamento'); renderHome(); };
+$('resume-no').onclick = () => { const s = savedSession(); if (s?.id) dropTrack(s.id).catch(() => {}); localStorage.removeItem('andamento'); renderHome(); };
 
 $('install').hidden = standalone;
 $('safari').hidden = !/CriOS|FxiOS|EdgiOS/.test(navigator.userAgent);

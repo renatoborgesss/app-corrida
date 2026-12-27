@@ -3,20 +3,47 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     // Cada pessoa lê e grava só os próprios treinos. Todo o resto é negado.
+    // Os limites são os mesmos de validLog e validGps, em core.js.
     match /users/{uid}/runs/{runId} {
       function mine() {
         return request.auth != null && request.auth.uid == uid;
       }
+      function types() {
+        return ['aquecer', 'correr', 'caminhar', 'tiro', 'desaquecer'];
+      }
+      function amount(v, max) {
+        return v is number && v >= 0 && v <= max;
+      }
+      function validDone(d) {
+        return d is map && d.keys().hasOnly(types())
+          && amount(d.get('aquecer', 0), 86400) && amount(d.get('correr', 0), 86400)
+          && amount(d.get('caminhar', 0), 86400) && amount(d.get('tiro', 0), 86400)
+          && amount(d.get('desaquecer', 0), 86400);
+      }
+      function validPart(v) {
+        return v is map && v.keys().hasOnly(['m', 's']) && v.keys().hasAll(['m', 's'])
+          && amount(v.m, 1000000) && amount(v.s, 86400);
+      }
+      function validGps(g) {
+        let none = {'m': 0, 's': 0};
+        return g is map && g.keys().hasOnly(['m', 'moving', 'by']) && g.keys().hasAll(['m', 'moving', 'by'])
+          && amount(g.m, 1000000) && amount(g.moving, 86400)
+          && g.by is map && g.by.keys().hasOnly(types())
+          && validPart(g.by.get('aquecer', none)) && validPart(g.by.get('correr', none))
+          && validPart(g.by.get('caminhar', none)) && validPart(g.by.get('tiro', none))
+          && validPart(g.by.get('desaquecer', none));
+      }
       function valid(d) {
-        return d.keys().hasOnly(['start', 'name', 'done', 'completed'])
+        return d.keys().hasOnly(['start', 'name', 'done', 'completed', 'gps'])
           && d.keys().hasAll(['start', 'name', 'done', 'completed'])
-          && d.start is int
+          && d.start is int && d.start > 0 && d.start < 4102444800000
           && d.name is string && d.name.size() <= 40
-          && d.done is map && d.done.size() <= 5
-          && d.completed is bool;
+          && validDone(d.done)
+          && d.completed is bool
+          && (!('gps' in d) || validGps(d.gps));
       }
       allow read, delete: if mine();
-      allow create, update: if mine() && valid(request.resource.data);
+      allow create, update: if mine() && runId.matches('[A-Za-z0-9_-]{1,64}') && valid(request.resource.data);
     }
   }
 }

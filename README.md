@@ -2,7 +2,7 @@
 
 PWA para montar treinos de corrida, caminhada e tiro, com avisos por voz e bipe por cima da música.
 
-- `core.js`: regras do treino (etapas, avisos, tempos). `app.js`: tela, som, trava. `sw.js`: uso sem internet.
+- `core.js`: regras do treino (etapas, avisos, tempos). `app.js`: tela, som, trava. `gps.js`: distância e ritmo. `tracks.js`: rotas no aparelho. `sw.js`: uso sem internet.
 - Rodar: `npm start` e abrir `http://localhost:8080`. Testar: `npm test`.
 - Publicar: qualquer hospedagem estática com HTTPS. Não há build. Ao mudar arquivos, troque a versão em `sw.js` e no rodapé do `index.html`.
 
@@ -16,12 +16,21 @@ PWA para montar treinos de corrida, caminhada e tiro, com avisos por voz e bipe 
 
 ## Registro de treinos
 
-Fica primeiro em `localStorage`, na chave `registros`. Quem entra com Google também guarda em `users/{uid}/runs/{id}` no Firestore. Formato: `{ v: 1, items: [{ id, start, name, done, completed }] }`. `done` traz os segundos feitos por tipo de bloco. Treinos com menos de 1 minuto não entram.
+Fica primeiro em `localStorage`, na chave `registros`. Quem entra com Google também guarda em `users/{uid}/runs/{id}` no Firestore. Formato: `{ v: 1, items: [{ id, start, name, done, completed, gps? }] }`. `done` traz os segundos feitos por tipo de bloco. Treinos com menos de 1 minuto não entram.
+
+`gps` é o resumo `{ m, moving, by }`: metros, segundos em movimento e, por tipo de bloco, metros e segundos. Os limites de `core.js` e de `firestore.rules` precisam ser iguais.
+
+## GPS e rotas
+
+- O navegador só entrega posição com o app visível. Com a tela bloqueada ou em outro app, a distância para e a rota abre um trecho novo.
+- São descartadas posições com precisão pior que 25 m e saltos acima de 12 m/s. Movimento abaixo de 5 m é tratado como tremor.
+- A rota fica só no IndexedDB deste aparelho (banco `ritmo`), nunca na conta nem no repositório. A cópia de segurança em arquivo inclui as rotas.
+- Apagar um treino apaga a rota dele.
 
 ## Conta (Firebase)
 
 - Projeto `app-corrida-52117`, plano Spark (sem cobrança), banco em São Paulo.
-- `cloud.js` tem a configuração web, que é pública por natureza. A proteção está em `firestore.rules`; mudou o arquivo, publique as regras no console.
+- `cloud.js` tem a configuração web, que é pública por natureza. A proteção está em `firestore.rules`; mudou o arquivo, publique as regras no console, sempre antes de publicar o app.
 - `firebase.js` é o SDK empacotado, para funcionar sem CDN: `npx esbuild tools/firebase-entry.js --bundle --minify --format=esm --target=safari16 --legal-comments=eof --outfile=firebase.js`, com `firebase@13.5.1` instalado.
 
 ## Créditos

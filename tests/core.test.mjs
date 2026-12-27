@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildPhases, buildCues, totalOf, phaseAt, fmt, addSpan, monthSummary, mergeLogs, applyRemote } from '../core.js';
+import { buildPhases, buildCues, totalOf, phaseAt, fmt, addSpan, monthSummary, mergeLogs, mergeWorkouts, applyRemote } from '../core.js';
 
 const w = { warmup: 60, cooldown: 30, repeats: 2, blocks: [{ type: 'correr', dur: 120 }, { type: 'caminhar', dur: 60 }, { type: 'tiro', dur: 180 }] };
 
@@ -71,4 +71,21 @@ test('junta aparelho e conta', () => {
   const bare = (id) => it(id);
   const out = applyRemote([it('novo'), it('ok', 'u'), it('apagado-la', 'u'), it('outra-conta', 'z'), it('importado')], [bare('ok'), bare('de-la'), bare('importado')], 'u');
   assert.deepEqual(out.map((i) => [i.id, i.up]), [['novo', undefined], ['ok', 'u'], ['outra-conta', 'z'], ['importado', 'u'], ['de-la', 'u']]);
+});
+
+test('cópia com dado que a conta recusaria não entra', () => {
+  const ok = { id: 'a', start: 1000, name: 'x', done: { correr: 90 }, completed: true };
+  for (const bad of [{ start: 1.5 }, { start: 9e15 }, { id: 5 }, { done: { constructor: 5 } }, { done: { correr: 1e9 } }, { done: [] }]) {
+    assert.equal(mergeLogs([], [{ ...ok, ...bad }]).length, 0, JSON.stringify(bad));
+  }
+  const gps = { m: 1200, moving: 400, by: { correr: { m: 1200, s: 400 } } };
+  assert.deepEqual(mergeLogs([], [{ ...ok, gps }])[0].gps, gps);
+  assert.equal('gps' in mergeLogs([], [{ ...ok, gps: { m: -1, moving: 0, by: {} } }])[0], false);
+});
+
+test('restaura treinos montados sem trocar os que já existem', () => {
+  const t = { id: 'a', name: 'A', warmup: 0, cooldown: 0, repeats: 2, blocks: [{ type: 'correr', dur: 60 }] };
+  const r = mergeWorkouts([t], [{ ...t, name: 'outro' }, { ...t, id: 'b', extra: 1 }, { ...t, id: 'c', blocks: [] }, null]);
+  assert.deepEqual(r, [t, { ...t, id: 'b' }]);
+  assert.equal(mergeWorkouts([t], undefined).length, 1);
 });
