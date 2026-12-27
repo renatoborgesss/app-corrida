@@ -2,7 +2,7 @@ import { LEAD, TYPES, buildPhases, buildCues, totalOf, phaseAt, fmt, addSpan, op
 import { createTrack, fmtKm, fmtPace, cleanPoints, packPoints, unpackPoints, GAP } from './gps.js';
 import { drawRoute, gpx } from './map.js';
 import { PROGRAMS, MAX_WEEKS, MAX_SESSIONS, fromModel, validProgram, cleanProgram, progress } from './programs.js';
-import { GOALS, goalOf, goalBefore, goalAfter, minWeeks, createPlan, noRest, stamp, addDays, weekday, isFinished, isActive, endDay, sessionOn, nextAfter, score, safeItem, late, moveItem, skipItems, comeBack, changeDays, inOrder } from './plans.js';
+import { GOALS, goalOf, goalBefore, goalAfter, minWeeks, createPlan, noRest, stamp, addDays, weekday, isFinished, isActive, endDay, sessionOn, nextAfter, score, safeItem, safeMeters, editItem, resetItem, original, autoName, late, moveItem, skipItems, comeBack, changeDays, inOrder } from './plans.js';
 import { saveTrack, loadTrack, allTracks, dropTrack } from './tracks.js';
 import { connect } from './cloud.js';
 
@@ -173,7 +173,7 @@ function heroCard(w, today) {
   strip(bar, phases);
   const pill = (textContent) => el('span', { textContent });
   return [
-    el('div', { className: 'pills' }, pill(sizeText(w)), ...(w.repeats > 1 ? [pill(`${w.repeats} voltas`)] : []), ...(today ? [pill('Hoje')] : w.pin ? [pill('Fixado')] : []), ...(inProgram ? [] : [moreButton(w, 'light')])),
+    el('div', { className: 'pills' }, pill(sizeText(w)), ...(w.repeats > 1 && !inProgram?.plan ? [pill(`${w.repeats} voltas`)] : []), ...(today ? [pill('Hoje')] : w.pin ? [pill('Fixado')] : []), inProgram ? el('button', { className: 'btn light', textContent: 'Editar', onclick: () => editSession(inProgram.id, w, true) }) : moreButton(w, 'light')),
     el('h2', { textContent: w.name }),
     bar,
     el('p', { className: 'sum', textContent: `${inProgram ? `${stepText(today.next)}. ` : ''}${summary(w)}` }),
@@ -357,12 +357,15 @@ function addProgram(p) {
 }
 
 let shown = null; // programa aberto
-function openProgram(id) {
+let openSession = null; // treino que acabou de ser editado, para a tela voltar nele
+function openProgram(id, focus = null) {
   shown = id;
+  openSession = focus;
   $('prog-del').textContent = 'Excluir';
   $('plan-end').textContent = 'Encerrar plano';
   renderProgram();
   show('program');
+  if (focus) $('prog-weeks').querySelector(`[data-session="${focus}"]`)?.scrollIntoView({ block: 'center' });
 }
 
 function renderProgram() {
@@ -391,23 +394,29 @@ function renderProgram() {
   }));
   $('prog-weeks').replaceChildren(...p.weeks.flatMap(({ items }, i) => {
     const title = el(p.plan ? 'summary' : 'h2', {}, `Semana ${i + 1}`, el('small', { textContent: `${items.some((x) => x.kind === 'volta') ? 'volta leve, ' : ''}${items.filter((x) => p.done[x.id]).length} de ${items.length}` }));
+    const canEdit = !p.plan?.ended;
     const list = items.map((item) => {
       const done = !!p.done[item.id];
       const next = item === s.next?.item;
       const phases = buildPhases(item);
       const bar = el('div', { className: 'strip' });
       strip(bar, phases);
-      const when = item.day ? el('small', { textContent: `${dayText(item.day)}${item.skip && !done ? ', não feito' : ''}` }) : '';
-      return el('details', { className: `card session${done ? ' done' : next ? ' next' : item.skip ? ' skip' : ''}`, open: next },
+      const when = item.day ? el('small', { textContent: `${dayText(item.day)}${item.orig ? ', editado' : ''}${item.skip && !done ? ', não feito' : ''}` }) : '';
+      const box = el('details', { className: `card session${done ? ' done' : next ? ' next' : item.skip ? ' skip' : ''}`, open: item.id === openSession || (next && !openSession) },
         el('summary', {}, el('i', {}, ...(done ? [icon('ok')] : [])),
           el('span', {}, el('b', { textContent: item.name }), when), el('span', { className: 'num', textContent: p.plan ? minutes(item) : sizeText(item) })),
-        el('div', { className: 'more' }, bar, el('p', { textContent: summary(item) }), el('div', { className: 'row' },
+        el('div', { className: 'more' }, bar, el('p', { textContent: summary(item) }),
+          ...(item.orig ? [el('p', { textContent: `Editado por você. O plano previa: ${lower(summary(original(item)))}. ${done ? '' : overText(p, item)}` })] : []),
+          el('div', { className: 'row' },
           el('button', { className: 'btn light', textContent: 'Começar', onclick: (e) => begin(playable(p, item), e.currentTarget) }),
-          el('button', { className: 'btn', textContent: done ? 'Desmarcar' : 'Marcar como feito', onclick: () => { markSession(p.id, item.id, done ? 0 : Date.now()); renderProgram(); sync(); } }))));
+            ...(done || !canEdit ? [] : [el('button', { className: 'btn', textContent: 'Editar', onclick: () => editSession(p.id, item) })])),
+          el('button', { className: 'btn mark', textContent: done ? 'Desmarcar' : 'Marcar como feito', onclick: () => { markSession(p.id, item.id, done ? 0 : Date.now()); renderProgram(); sync(); } })));
+      box.dataset.session = item.id;
+      return box;
     });
     if (!p.plan) return [title, ...list];
     // Num plano longo, só ficam abertas a semana em curso e a seguinte.
-    const open = i === s.next?.week - 1 || i === s.next?.week;
+    const open = i === s.next?.week - 1 || i === s.next?.week || items.some((x) => x.id === openSession);
     return [el('details', { className: 'week', open }, title, ...list)];
   }));
 }
@@ -483,7 +492,7 @@ function planHero(p) {
     const cut = metersIn(now.item) - metersIn(w);
     return heroCard(w, {
       program: p, next: { week: now.week + 1, place: items.indexOf(now.item) + 1, of: items.length },
-      after: `${cut > 0 ? `Encurtado de ${kmText(metersIn(now.item))}, para não subir demais de uma vez. ` : ''}${nextText(p)}`,
+      after: `${overText(p, w)}${cut > 0 ? `Encurtado de ${kmText(metersIn(now.item))}, para não subir demais de uma vez. ` : ''}${nextText(p)}`,
     });
   }
   const ran = Object.values(p.done).some((at) => stamp(at) === today());
@@ -674,6 +683,38 @@ function stepPreview() {
   el('section', { className: 'card' }, el('h2', { textContent: 'Antes de começar' }),
     el('p', { textContent: 'O plano é geral e não substitui um médico. Se você tem algum problema de saúde, fale com um antes. Pare se sentir dor no peito, tontura ou uma dor que piora.' })),
   ...(busy ? [hint(`Você já segue o ${old.name}. Ele fica guardado como encerrado, e o seu Registro não muda.`)] : []), go];
+}
+
+const lower = (t) => t[0].toLowerCase() + t.slice(1);
+/** Aviso de um treino editado que passa da distância indicada. Não impede de correr. */
+function overText(p, item) {
+  if (!p.plan || !item.orig || item.kind === 'final' || !metersIn(item)) return '';
+  const most = Math.max(safeMeters(p, logs, today()), metersIn(original(item)));
+  return metersIn(item) > most ? `Está acima do indicado, que é até ${kmText(most)}. ` : '';
+}
+
+/** Edita um treino do plano ou do programa, só naquele dia. `home`: volta para a tela Treinos. */
+function editSession(id, item, home = false) {
+  const back = () => {
+    if (home) { renderHome(); return; }
+    openProgram(id, item.id);
+  };
+  const store = (change, text) => {
+    changeProgram(id, change);
+    back();
+    if (home) notice(text);
+    sync();
+  };
+  const p = programs.find((x) => x.id === id);
+  const { orig } = p.weeks.flatMap((w) => w.items).find((x) => x.id === item.id) ?? {};
+  const auto = item.name === autoName(item);
+  openEditor(item, false, {
+    back,
+    auto,
+    note: item.day ? `Treino de ${longDay(item.day)}. A mudança vale só para este dia.` : 'A mudança vale só para este treino do programa.',
+    keep: (w) => store((x) => (x.plan ? editItem(x, item.id, w) : { weeks: x.weeks.map(({ items }) => ({ items: items.map((i) => (i.id === item.id ? { ...w, id: i.id, ...(auto && w.name === item.name && { name: autoName(w) }) } : i)) })) }), 'Treino do dia alterado.'),
+    ...(orig && { reset: () => store((x) => resetItem(x, item.id), 'O treino voltou ao que o plano previa.') }),
+  });
 }
 
 /* ---------- Editor de programa ---------- */
@@ -1299,6 +1340,7 @@ function openEditor(w, fresh = !w, custom = null) {
   back = custom?.back ?? (fresh ? renderPicker : renderHome);
   keep = custom?.keep ?? null;
   if (keep) $('del').hidden = true;
+  dayNote('ed', custom);
   $('err').textContent = '';
   timeInputs($('warmup'), 'Aquecer', draft.warmup, (v) => { draft.warmup = v; });
   timeInputs($('cooldown'), 'Desaquecer', draft.cooldown, (v) => { draft.cooldown = v; });
@@ -1369,7 +1411,7 @@ $('form').onsubmit = (e) => {
     $('err').textContent = 'Cada bloco precisa ter pelo menos 5 segundos.';
     return;
   }
-  draft.name = $('name').value.trim() || 'Meu treino';
+  draft.name = $('name').value.trim() || autoNamed || 'Meu treino';
   keepDraft();
 };
 function keepDraft() {
@@ -1384,6 +1426,18 @@ function keepDraft() {
 }
 $('del').onclick = () => removeWorkout(draft);
 
+let autoNamed = ''; // nome que o app deu ao treino do plano: em branco, ele acompanha a mudança
+/** No plano, diz de que dia é o treino e deixa voltar ao que estava previsto. */
+function dayNote(prefix, custom) {
+  const name = $(prefix === 'ed' ? 'name' : 'km-name');
+  autoNamed = custom?.auto ? draft.name : '';
+  name.placeholder = autoNamed ? 'Automático' : prefix === 'ed' ? '' : 'Correr';
+  if (autoNamed) name.value = '';
+  $(`${prefix}-note`).textContent = custom?.note ?? '';
+  $(`${prefix}-reset`).hidden = !custom?.reset;
+  $(`${prefix}-reset`).onclick = custom?.reset ?? null;
+}
+
 /* ---------- Treino por distância ---------- */
 function openDistance(w, fresh = !w, custom = null) {
   draft = w ? structuredClone(w) : { id: newId(), name: '', warmup: 300, blocks: [{ type: 'correr', m: 3000 }], repeats: 1, cooldown: 300 };
@@ -1391,6 +1445,8 @@ function openDistance(w, fresh = !w, custom = null) {
   keep = custom?.keep ?? null;
   // O nome automático acompanha a distância.
   $('km-name').value = draft.name === `Correr ${kmText(metersIn(draft))}` ? '' : draft.name;
+  dayNote('km', custom);
+  $('km-title').textContent = custom ? 'Editar treino' : 'Correr uma distância';
   renderKm();
   show('distance');
 }
@@ -1405,7 +1461,7 @@ const addKm = (d) => () => { draft.blocks[0].m = Math.min(50000, Math.max(500, m
 $('km-minus').onclick = addKm(-500);
 $('km-plus').onclick = addKm(500);
 $('km-back').onclick = () => back();
-$('km-save').onclick = () => { draft.name = $('km-name').value.trim() || `Correr ${kmText(metersIn(draft))}`; keepDraft(); };
+$('km-save').onclick = () => { draft.name = $('km-name').value.trim() || autoNamed || `Correr ${kmText(metersIn(draft))}`; keepDraft(); };
 
 /* ---------- Som ----------
    A sessão "ambient" pede ao iOS para misturar os avisos com a música de outro app.
@@ -1497,7 +1553,7 @@ async function testSound() {
     log.estadoSessao = session?.state ?? '-';
   }
   log.nivel = peak.toFixed(2);
-  report = `Running 67 v14 | ${Object.entries(log).map(([k, v]) => `${k}: ${v}`).join(' | ')} | instalado: ${standalone} | ${navigator.userAgent}`;
+  report = `Running 67 v15 | ${Object.entries(log).map(([k, v]) => `${k}: ${v}`).join(' | ')} | instalado: ${standalone} | ${navigator.userAgent}`;
   $('diag').textContent = report;
   $('diag-box').hidden = false;
   if (!ok || peak < 0.05) {

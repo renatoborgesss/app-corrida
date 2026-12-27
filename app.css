@@ -263,6 +263,8 @@ ol.weeks { list-style: none; display: grid; }
 dialog { margin: auto; width: min(calc(100vw - 32px), 440px); padding: 20px; border: 0; border-radius: 28px; background: var(--card); color: #fff; }
 dialog::backdrop { background: rgb(0 0 0 / .7); }
 dialog p { color: var(--soft); margin: 8px 0 14px; }
+#ed-note:empty, #km-note:empty { display: none; }
+.session .mark { width: 100%; margin-top: 8px; }
 #choose-options { display: grid; gap: 8px; }
 
 /* ---------- Ajustes ---------- */

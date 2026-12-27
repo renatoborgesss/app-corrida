@@ -66,12 +66,14 @@
 </main>
 
 <main id="distance" class="page" hidden>
-  <header><button id="km-back" class="btn light round" aria-label="Voltar"><svg><use href="#i-volta"/></svg></button><h1>Correr uma distância</h1></header>
+  <header><button id="km-back" class="btn light round" aria-label="Voltar"><svg><use href="#i-volta"/></svg></button><h1 id="km-title">Correr uma distância</h1></header>
+  <p id="km-note" class="hint"></p>
   <div class="line card"><button id="km-minus" class="btn light round" aria-label="Menos meio quilômetro">−</button><output id="km" class="big num"></output><button id="km-plus" class="btn light round" aria-label="Mais meio quilômetro">+</button></div>
   <p id="km-about" class="hint"></p>
   <p class="hint">O app avisa a cada quilômetro, na metade e nos últimos 500 metros. Precisa do GPS e da tela acesa. Caminhar também conta.</p>
   <label class="field">Nome<input id="km-name" maxlength="40" autocomplete="off" placeholder="Correr"></label>
   <button id="km-save" class="btn go">Salvar treino</button>
+  <button id="km-reset" class="btn" hidden>Voltar ao treino do plano</button>
 </main>
 
 <main id="planner" class="page" hidden>
@@ -84,6 +86,7 @@
 <main id="editor" class="page" hidden>
   <form id="form" novalidate>
     <header><button type="button" id="cancel" class="btn light round" aria-label="Cancelar"><svg><use href="#i-volta"/></svg></button><h1 id="ed-title">Treino</h1></header>
+    <p id="ed-note" class="hint"></p>
     <div class="card total"><p>Tempo total <strong id="ed-total"></strong></p><div id="ed-strip" class="strip"></div></div>
     <label class="field">Nome<input id="name" maxlength="40" autocomplete="off"></label>
     <div class="line card"><span class="lbl">Aquecer</span><span class="time" id="warmup"></span></div>
@@ -95,6 +98,7 @@
     <div class="line card"><span class="lbl">Desaquecer</span><span class="time" id="cooldown"></span></div>
     <p id="err" role="alert"></p>
     <button class="btn go">Salvar treino</button>
+    <button type="button" id="ed-reset" class="btn" hidden>Voltar ao treino do plano</button>
     <button type="button" id="del" class="btn danger">Excluir treino</button>
   </form>
 </main>
@@ -194,7 +198,7 @@
     <p>No iPhone, abra no Safari, toque em Compartilhar e em “Adicionar à Tela de Início”. No Android, abra o menu do Chrome e toque em “Instalar app”.</p>
     <p>Instale antes de começar a registrar: o app instalado guarda os dados separado do navegador, e o Safari pode apagar os dados de um site que você fica dias sem abrir.</p>
   </section>
-  <p id="version">Versão 14</p>
+  <p id="version">Versão 15</p>
 </main>
 
 <button id="mini" hidden><span><b id="mini-phase"></b><small id="mini-next">Voltar ao timer</small></span><span id="mini-clock"></span></button>

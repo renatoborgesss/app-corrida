@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { GOALS, goalOf, ladder, minWeeks, createPlan, inOrder, noRest, addDays, daysBetween, weekday, stamp, sessionOn, nextAfter, score, history, safeItem, late, moveItem, skipItems, comeBack, changeDays, endDay, isActive, isFinished } from '../plans.js';
+import { GOALS, goalOf, ladder, minWeeks, createPlan, inOrder, noRest, addDays, daysBetween, weekday, stamp, sessionOn, nextAfter, score, history, safeItem, late, moveItem, skipItems, comeBack, changeDays, endDay, isActive, isFinished, editItem, resetItem, original, safeMeters } from '../plans.js';
 import { validProgram, cleanProgram, progress } from '../programs.js';
 import { metersIn, buildPhases, totalOf } from '../core.js';
 
@@ -228,5 +228,67 @@ test('muitas paradas não passam do limite de semanas nem invalidam o plano', ()
     if (next === null) return; // longe demais: o app pede para refazer
     if (next) p = { ...p, ...next };
     assert.ok(validProgram(p), `parada ${i}: ${p.weeks.length} semanas`);
+  }
+});
+
+const run5 = (i) => ({ ...i, blocks: i.blocks.map((b, k) => (k ? b : { ...b, dur: 300 })) });
+const save = (p, id, w) => ({ ...p, ...editItem(p, id, w) });
+
+test('editar vale só para aquele dia, ajusta o nome e guarda o original', () => {
+  const p = make({ goal: '5k', start: 1, weeks: 10 });
+  const [a, b] = flat(p);
+  const q = save(p, a.id, run5(a));
+  assert.equal(flat(q)[0].name, 'Correr 5 min, 8 vezes');
+  assert.equal(flat(q)[0].day, a.day);
+  assert.deepEqual(flat(q).slice(1), flat(p).slice(1));
+  assert.ok(validProgram(q));
+  const kept = flat(cleanProgram(JSON.parse(JSON.stringify(q))))[0];
+  assert.equal(kept.orig.blocks[0].dur, 60);
+  assert.equal(kept.blocks[0].dur, 300);
+  assert.equal(flat(save(q, b.id, { ...b, name: 'Meu' }))[1].name, 'Meu');
+  assert.deepEqual(flat({ ...q, ...resetItem(q, a.id) }), flat(p));
+  assert.deepEqual(flat(save(q, a.id, { ...flat(q)[0], blocks: a.blocks })), flat(p), 'editar de volta também desfaz');
+  assert.deepEqual(flat(save(p, a.id, a)), flat(p), 'salvar sem mudar não marca');
+});
+
+test('editar um treino em km não é encurtado e muda o nome', () => {
+  const p = make();
+  const long = flat(p)[2];
+  const q = save(p, long.id, { ...long, blocks: [{ type: 'correr', m: 9000 }] });
+  const item = flat(q)[2];
+  assert.equal(item.name, '9 km, longo');
+  assert.equal(metersIn(safeItem(q, item, [], long.day)), 9000);
+  assert.equal(safeMeters(q, [], long.day), 5500);
+});
+
+test('mudar dias leva as edições e não espalha para a semana', () => {
+  for (const goal of ['5k', '10k', '42k']) {
+    const p = make({ goal, start: goal === '5k' ? 1 : 0, weeks: 16 });
+    const edited = [flat(p)[4], flat(p)[5]]; // semana 2: o do meio e o longo
+    const change = (i) => ({ ...i, warmup: 600 });
+    const q = edited.reduce((x, i) => save(x, i.id, change(i)), p);
+    for (const days of [[1, 3, 6], [1, 3, 5, 6]]) {
+      const r = { ...q, ...changeDays(q, days, 6, MON, newId) };
+      const plain = { ...p, ...changeDays(p, days, 6, MON, newId) };
+      assert.deepEqual(flat(r).map((i, k) => (i.orig ? k : -1)).filter((k) => k >= 0), days.length === 3 ? [4, 5] : [5, 7], `${goal} ${days}`);
+      assert.deepEqual(flat(r).map((i) => shapeOf(original(i))), flat(plain).map(shapeOf));
+      assert.ok(validProgram(r));
+    }
+  }
+});
+const shapeOf = ({ blocks, repeats, warmup, day }) => ({ blocks, repeats, warmup, day });
+
+test('voltar de uma parada mantém as edições futuras e não usa a edição como base', () => {
+  for (const [goal, start] of [['5k', 1], ['10k', 0], ['42k', 0]]) {
+    for (const idle of [9, 20]) {
+      const p = doUntil(make({ goal, start, weeks: 16 }), addDays(MON, 8));
+      const target = flat(p)[20];
+      const q = save(p, target.id, { ...target, warmup: 777 });
+      const today = addDays(flat(p).filter((i) => p.done[i.id]).at(-1).day, idle);
+      const r = { ...q, ...comeBack(q, late(q, [], today), [], today, newId) };
+      const plain = { ...p, ...comeBack(p, late(p, [], today), [], today, newId) };
+      assert.equal(flat(r).filter((i) => i.warmup === 777).length, 1, `${goal} ${idle}`);
+      assert.deepEqual(flat(r).map((i) => shapeOf(original(i))), flat(plain).map(shapeOf));
+    }
   }
 });

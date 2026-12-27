@@ -1,5 +1,5 @@
 // Troque a versão aqui e na tela Ajustes do index.html sempre que publicar arquivos novos.
-const CACHE = 'ritmo-v14';
+const CACHE = 'ritmo-v15';
 const FILES = [
   './', 'index.html', 'app.css', 'app.js', 'core.js', 'gps.js', 'tracks.js', 'map.js', 'programs.js', 'plans.js', 'cloud.js', 'firebase.js', 'manifest.webmanifest',
   'fonts/archivo-latin.woff2',

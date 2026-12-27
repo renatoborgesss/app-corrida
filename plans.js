@@ -1,7 +1,8 @@
 // Planos por objetivo, sem tela: escolhem as distâncias, marcam os dias e refazem o plano depois de uma parada.
-// Um plano é um programa (programs.js) com o mapa `plan` e, em cada treino, `day`, `kind` e, se foi deixado de lado, `skip`.
-import { PACE, kmText, metersIn, ranMeters } from './core.js';
-import { PLAN_WEEKS, PROGRAMS } from './programs.js';
+// Um plano é um programa (programs.js) com o mapa `plan` e, em cada treino, `day`, `kind`, `skip` se foi deixado de lado
+// e `orig`, o treino que o plano previa, se a pessoa editou.
+import { PACE, fmt, kmText, metersIn, ranMeters } from './core.js';
+import { PLAN_WEEKS, PROGRAMS, content } from './programs.js';
 
 const LONGEST_SEC = 12600; // 3h30: nenhum treino passa disso, menos o dia do objetivo
 const half = (m) => Math.floor(m / 500 + 1e-6) * 500; // para baixo, em passos de 0,5 km
@@ -74,16 +75,18 @@ export function minWeeks(goal, first) {
   return n;
 }
 
-const secText = (s) => (s < 60 ? `${s} s` : `${(s / 60).toLocaleString('pt-BR')} min`);
+const secText = (s) => (s < 60 ? `${s} s` : s % 30 ? fmt(s) : `${(s / 60).toLocaleString('pt-BR')} min`);
 const NAMES = {
   leve: (km) => `${km}, leve`, medio: (km) => `${km}, médio`, longo: (km) => `${km}, longo`,
   volta: (km) => `${km}, volta leve`, final: (km) => `Dia do objetivo: ${km}`,
 };
 const byMeters = (m, kind) => ({ name: NAMES[kind](kmText(m)), warmup: 300, blocks: [{ type: 'correr', m }], repeats: 1, cooldown: 300, kind });
-function byTime({ repeats, blocks }, kind) {
-  const [run] = blocks;
+function timeName({ repeats, blocks: [run] }, kind) {
   const name = repeats > 1 ? `Correr ${secText(run.dur)}, ${repeats} vezes` : `Correr ${secText(run.dur)}`;
-  return { name: kind === 'volta' ? `${name}, volta leve` : name, warmup: 300, blocks: structuredClone(blocks), repeats, cooldown: 300, kind };
+  return kind === 'volta' ? `${name}, volta leve` : name;
+}
+function byTime({ repeats, blocks }, kind) {
+  return { name: timeName({ repeats, blocks }, kind), warmup: 300, blocks: structuredClone(blocks), repeats, cooldown: 300, kind };
 }
 
 /**
@@ -164,13 +167,18 @@ const WINDOW = 30;
 const BREAK = 28; // parada mais longa que o plano absorve
 const MEMORY = WINDOW + BREAK + 14; // depois da volta: a parada e as duas semanas leves não apagam o que a pessoa corria
 
-/** O treino do dia, encurtado se passar de 10% da maior corrida dos últimos 30 dias. A semana de volta já vem reduzida. */
-export function safeItem(p, item, logs, today) {
-  const m = metersIn(item);
-  if (!m || item.kind === 'final' || item.kind === 'volta') return item;
+/** Maior distância indicada para hoje: 10% acima da maior corrida dos últimos 30 dias. */
+export function safeMeters(p, logs, today) {
   // Depois da semana de volta, os dias parados não apagam o que a pessoa já corria.
   const back = flat(p).some((s) => s.item.kind === 'volta' && s.item.day <= today && daysBetween(s.item.day, today) <= WINDOW);
-  const most = Math.max(2000, half(longestBefore(history(p, logs), today, back ? MEMORY : WINDOW) * 1.1));
+  return Math.max(2000, half(longestBefore(history(p, logs), today, back ? MEMORY : WINDOW) * 1.1));
+}
+
+/** O treino do dia, encurtado se passar de 10% da maior corrida dos últimos 30 dias. A semana de volta já vem reduzida, e o treino editado fica como a pessoa quis. */
+export function safeItem(p, item, logs, today) {
+  const m = metersIn(item);
+  if (!m || item.kind === 'final' || item.kind === 'volta' || item.orig) return item;
+  const most = safeMeters(p, logs, today);
   return m <= most ? item : { ...item, ...byMeters(most, item.kind) };
 }
 
@@ -211,14 +219,56 @@ function past(p, today, cut) {
   })).filter((w) => w.items.length).map(({ items }) => ({ items }));
 }
 
-/** Descreve uma semana pronta, para marcar em outros dias. */
+/* ---------- Edição de um treino ---------- */
+/** O treino como o plano previa, sem a edição da pessoa. */
+export const original = (item) => (item.orig ? { ...item, ...item.orig } : item);
+/** Nome que combina com o conteúdo do treino. */
+export function autoName(item) {
+  if (metersIn(item)) return (NAMES[item.kind] ?? NAMES.leve)(kmText(metersIn(item)));
+  const [run, ...others] = item.blocks;
+  return run.type === 'correr' && others.length < 2 && others.every((b) => b.type === 'caminhar') ? timeName(item, item.kind) : 'Treino editado';
+}
+const shape = ({ name, ...rest }) => JSON.stringify(rest);
+
+/** Guarda a edição de um treino só naquele dia. O nome acompanha a mudança, a não ser que a pessoa escreva outro. */
+export const editItem = (p, id, w) => mapItems(p, (item) => {
+  if (item.id !== id) return item;
+  const { orig = content(item), ...rest } = item;
+  const next = { ...rest, ...content(w) };
+  if (shape(next) !== shape(rest) && next.name === item.name) next.name = autoName(next);
+  return shape(content(next)) === shape(orig) && [orig.name, autoName(next)].includes(next.name) ? { ...rest, ...orig } : { ...next, orig };
+});
+/** Volta o treino ao que o plano previa. */
+export const resetItem = (p, id) => mapItems(p, ({ orig, ...item }) => (item.id === id ? { ...item, ...orig } : { ...item, ...(orig && { orig }) }));
+
+/** Leva as edições ainda não feitas para as semanas refeitas. As duas listas terminam no mesmo dia do objetivo. */
+function carry(p, old, weeks) {
+  return weeks.map((w, i) => {
+    const from = old[i - weeks.length + old.length];
+    const items = [...w.items];
+    const last = items.length - 1;
+    const free = new Set(items.keys());
+    from?.items.forEach((item, k) => {
+      if (!item.orig || p.done[item.id]) return;
+      // O treino longo continua no fim; os outros ficam no lugar, ou no primeiro livre.
+      const at = k === from.items.length - 1 ? last : free.has(k) && k < last ? k : [...free].find((x) => x < last);
+      if (at === undefined) return;
+      free.delete(at);
+      items[at] = { ...items[at], ...content(item), orig: content(items[at]) };
+    });
+    return { items };
+  });
+}
+
+/** Descreve uma semana pronta, para marcar em outros dias. As edições não mudam a semana: `carry` as leva. */
 function describe(week, top) {
-  const end = week.items.at(-1);
-  const timed = week.items.find((i) => !metersIn(i));
+  const items = week.items.map(original);
+  const end = items.at(-1);
+  const timed = items.find((i) => !metersIn(i));
   if (timed) return { step: timed, kind: timed.kind, ...(end.kind === 'final' && { goal: metersIn(end) }) };
   return { m: metersIn(end), kind: end.kind === 'final' || end.kind === 'volta' ? end.kind : 'longo', top };
 }
-const topOf = (p) => Math.max(0, ...flat(p).filter(({ item }) => item.kind !== 'final').map(({ item }) => metersIn(item)));
+const topOf = (p) => Math.max(0, ...flat(p).filter(({ item }) => item.kind !== 'final').map(({ item }) => metersIn(original(item))));
 
 /** Volta de uma parada de 7 a 28 dias: uma ou duas semanas leves e o resto do plano com novas datas. Null se não couber mais. */
 export function comeBack(p, { factor, again }, logs, today, newId, pace = PACE) {
@@ -238,13 +288,13 @@ export function comeBack(p, { factor, again }, logs, today, newId, pace = PACE) 
     rest = [...parts.map((f) => ({ step: lighter(f), kind: 'volta' })), ...p.weeks.slice(from).map((w) => describe(w, 0))];
   } else {
     const ran = Math.max(2000, longestBefore(history(p, logs), today, MEMORY));
-    const planned = again ? 0 : Math.max(...p.weeks[stop].items.filter((i) => i.kind !== 'final').map(metersIn));
+    const planned = again ? 0 : Math.max(...p.weeks[stop].items.filter((i) => i.kind !== 'final').map((i) => metersIn(original(i))));
     const first = half(Math.min(goal.peak, ran * 1.1, Math.max(planned, ran)));
     rest = [...parts.map((f) => ({ m: Math.max(2000, half(first * f)), kind: 'volta' })), ...ladder(goal, first, Math.max(minWeeks(goal, first), p.weeks.length - stop))];
   }
   if (rest.length >= PLAN_WEEKS) return null; // correu tão pouco que o objetivo ficou longe: é melhor refazer
   // Depois de muitas paradas, as semanas mais antigas saem para o plano caber no limite.
-  return { weeks: [...kept.slice(-Math.max(1, PLAN_WEEKS - rest.length)), ...onDays(rest, p.plan, today, pace, newId)] };
+  return { weeks: [...kept.slice(-Math.max(1, PLAN_WEEKS - rest.length)), ...carry(p, p.weeks.slice(stop), onDays(rest, p.plan, today, pace, newId))] };
 }
 
 /** Troca os dias da semana. A semana em andamento fica como está. */
@@ -254,5 +304,5 @@ export function changeDays(p, days, long, today, newId, pace = PACE) {
   const last = kept.at(-1)?.items.map((i) => i.day).sort().at(-1);
   const from = last && last >= today ? addDays(last, 1) : today;
   const plan = { ...p.plan, days: [...days].sort(), long };
-  return { plan, weeks: [...kept, ...onDays(future.map((w) => describe(w, topOf(p))), plan, from, pace, newId)] };
+  return { plan, weeks: [...kept, ...carry(p, future, onDays(future.map((w) => describe(w, topOf(p))), plan, from, pace, newId))] };
 }

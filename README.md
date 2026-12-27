@@ -48,6 +48,7 @@ Um treino com um único bloco `{ type: 'correr', m }` dura até o GPS somar os m
 - Um plano é um programa com o mapa `plan` (`goal`, `days`, `long`, `start`, `base`, `paused?`, `ended?`) e, em cada treino, `day`, `kind` e `skip?`. Só um fica ativo: o seguido em `settings/app`.
 - O treino longo sobe no máximo 10% sobre o maior dos últimos 30 dias, com uma semana leve a cada quatro. Só o dia do objetivo passa disso. O treino do dia é conferido de novo com o Registro na hora de começar (`safeItem`).
 - Faltou até 6 dias: passa para um dia livre da semana ou segue sem ele. De 7 a 13 dias: uma semana de volta a 70%. De 14 a 28: duas semanas, a 50% e 75%. Mais que isso: refaz o plano pelo que a pessoa corre hoje. A data final anda o necessário.
+- Editar um treino vale só para aquele dia: o treino guarda em `orig` o que o plano previa. Ao mudar os dias ou voltar de uma parada, o plano é refeito pelo `orig`, e a edição vai junto (`carry`). Refazer o plano do zero, depois de mais de 28 dias, começa sem edições.
 - Versões anteriores à 14 ignoram os planos e os treinos por distância que estão na conta.
 
 ## Conta (Firebase)
