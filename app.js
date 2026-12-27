@@ -1,4 +1,4 @@
-import { LEAD, TYPES, buildPhases, buildCues, totalOf, phaseAt, fmt, addSpan, monthSummary, mergeLogs, mergeWorkouts, applyRemote } from './core.js';
+import { LEAD, TYPES, buildPhases, buildCues, totalOf, phaseAt, fmt, addSpan, monthSummary, mergeLogs, mergeWorkouts, pinnedFirst, copyName, MODELS, applyRemote } from './core.js';
 import { createTrack, fmtKm, fmtPace, cleanPoints, GAP } from './gps.js';
 import { saveTrack, loadTrack, allTracks, dropTrack } from './tracks.js';
 import { connect } from './cloud.js';
@@ -43,23 +43,92 @@ function summary(w) {
 }
 
 function show(id) {
-  for (const s of ['home', 'editor', 'log', 'player']) $(s).hidden = s !== id;
+  for (const s of ['home', 'picker', 'editor', 'log', 'player']) $(s).hidden = s !== id;
   scrollTo(0, 0);
   showMini();
 }
 
+const saveWorkouts = () => save('treinos', workouts);
+let openMenu = null; // id do treino com as opções abertas
+
+function duplicate(w) {
+  const { pin, ...rest } = structuredClone(w);
+  const copy = { ...rest, id: uid(), name: copyName(w.name, workouts.map((x) => x.name)) };
+  workouts.splice(workouts.indexOf(w) + 1, 0, copy);
+  saveWorkouts();
+  renderHome();
+  notice(`Treino “${copy.name}” criado.`, 'Editar', () => openEditor(copy));
+}
+
+function removeWorkout(w) {
+  const at = workouts.findIndex((x) => x.id === w.id);
+  const [gone] = workouts.splice(at, 1);
+  saveWorkouts();
+  renderHome();
+  notice(`Treino “${gone.name}” excluído.`, 'Desfazer', () => {
+    workouts.splice(at, 0, gone);
+    saveWorkouts();
+    renderHome();
+  });
+}
+
+function togglePin(w) {
+  if (w.pin) delete w.pin; else w.pin = true;
+  saveWorkouts();
+  renderHome();
+}
+
+function options(w) {
+  const box = el('div', { className: 'row opts', hidden: openMenu !== w.id },
+    el('button', { className: 'btn', textContent: 'Duplicar', onclick: () => { openMenu = null; duplicate(w); } }),
+    el('button', { className: 'btn', textContent: w.pin ? 'Desafixar' : 'Fixar', onclick: () => { openMenu = null; togglePin(w); } }),
+    el('button', { className: 'btn danger', textContent: 'Excluir', onclick: () => { openMenu = null; removeWorkout(w); } }));
+  box.id = `op-${w.id}`;
+  return box;
+}
+
+function moreButton(w) {
+  const more = el('button', { className: 'btn', textContent: 'Mais' });
+  more.setAttribute('aria-label', `Mais opções de ${w.name}`);
+  more.setAttribute('aria-expanded', openMenu === w.id);
+  more.setAttribute('aria-controls', `op-${w.id}`);
+  more.onclick = () => {
+    openMenu = openMenu === w.id ? null : w.id;
+    document.querySelectorAll('#list .opts').forEach((o) => { o.hidden = o.id !== `op-${openMenu}`; });
+    document.querySelectorAll('#list [aria-expanded]').forEach((x) => x.setAttribute('aria-expanded', x === more && openMenu === w.id));
+  };
+  return more;
+}
+
+function renderPicker() {
+  $('models').replaceChildren(...MODELS.map((m) => {
+    const phases = buildPhases(m);
+    const bar = el('div', { className: 'strip' });
+    strip(bar, phases);
+    const { about, ...w } = m;
+    return el('li', {}, el('button', { className: 'model', onclick: () => openEditor({ ...structuredClone(w), id: uid() }, true) },
+      el('span', { className: 'head' }, el('b', { textContent: m.name }), el('span', { textContent: fmt(totalOf(phases)) })),
+      el('span', { className: 'about', textContent: about }), bar, el('span', { className: 'sum', textContent: summary(m) })));
+  }));
+  show('picker');
+}
+
 function renderHome() {
-  $('list').replaceChildren(...workouts.map((w) => {
+  $('empty').hidden = workouts.length > 0;
+  $('list').replaceChildren(...pinnedFirst(workouts).map((w) => {
     const phases = buildPhases(w);
     const bar = el('div', { className: 'strip' });
     strip(bar, phases);
     return el('li', {},
       el('div', { className: 'head' }, el('b', { textContent: w.name }), el('span', { textContent: fmt(totalOf(phases)) })),
+      ...(w.pin ? [el('p', { className: 'pin', textContent: 'Fixado no topo' })] : []),
       bar,
       el('p', { className: 'sum', textContent: summary(w) }),
       el('div', { className: 'row' },
         el('button', { className: 'btn dark', textContent: 'Começar', onclick: (e) => begin(w, e.target) }),
-        el('button', { className: 'btn', textContent: 'Editar', onclick: () => openEditor(w) })));
+        el('button', { className: 'btn', textContent: 'Editar', onclick: () => openEditor(w) }),
+        moreButton(w)),
+      options(w));
   }));
   const s = run ? null : savedSession();
   $('resume').hidden = !s;
@@ -351,14 +420,16 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) sync
 
 /* ---------- Editor ---------- */
 let draft;
+let back = null; // para onde o Cancelar volta
 
-function openEditor(w) {
+/** `fresh`: o treino veio de um modelo e ainda não está na lista. */
+function openEditor(w, fresh = !w) {
   draft = w ? structuredClone(w)
     : { id: uid(), name: '', warmup: 300, blocks: [B('correr', 120), B('caminhar', 60)], repeats: 5, cooldown: 300 };
-  $('ed-title').textContent = w ? 'Editar treino' : 'Novo treino';
+  $('ed-title').textContent = fresh ? 'Novo treino' : 'Editar treino';
   $('name').value = draft.name;
-  $('del').hidden = !w;
-  $('del').textContent = 'Excluir treino';
+  $('del').hidden = fresh;
+  back = fresh ? renderPicker : renderHome;
   $('err').textContent = '';
   timeInputs($('warmup'), 'Aquecer', draft.warmup, (v) => { draft.warmup = v; });
   timeInputs($('cooldown'), 'Desaquecer', draft.cooldown, (v) => { draft.cooldown = v; });
@@ -411,8 +482,10 @@ function refreshTotal() {
   $('ed-total').textContent = fmt(totalOf(phases));
 }
 
-$('new').onclick = () => openEditor();
-$('cancel').onclick = renderHome;
+$('new').onclick = renderPicker;
+$('blank').onclick = () => openEditor();
+$('picker-back').onclick = () => renderHome();
+$('cancel').onclick = () => back();
 $('add').onclick = () => {
   const last = draft.blocks[draft.blocks.length - 1];
   draft.blocks.push(last.type === 'caminhar' ? B('correr', 120) : B('caminhar', 60));
@@ -429,18 +502,11 @@ $('form').onsubmit = (e) => {
   draft.name = $('name').value.trim() || 'Meu treino';
   const i = workouts.findIndex((w) => w.id === draft.id);
   if (i < 0) workouts.unshift(draft); else workouts[i] = draft;
-  save('treinos', workouts);
+  saveWorkouts();
   renderHome();
+  notice(`Treino “${draft.name}” salvo.`);
 };
-$('del').onclick = () => {
-  if ($('del').textContent !== 'Toque de novo para excluir') {
-    $('del').textContent = 'Toque de novo para excluir';
-    return;
-  }
-  workouts = workouts.filter((w) => w.id !== draft.id);
-  save('treinos', workouts);
-  renderHome();
-};
+$('del').onclick = () => removeWorkout(draft);
 
 /* ---------- Som ----------
    A sessão "ambient" pede ao iOS para misturar os avisos com a música de outro app.
@@ -530,7 +596,7 @@ async function testSound() {
     log.estadoSessao = session?.state ?? '-';
   }
   log.nivel = peak.toFixed(2);
-  report = `Ritmo v7 | ${Object.entries(log).map(([k, v]) => `${k}: ${v}`).join(' | ')} | instalado: ${standalone} | ${navigator.userAgent}`;
+  report = `Ritmo v8 | ${Object.entries(log).map(([k, v]) => `${k}: ${v}`).join(' | ')} | instalado: ${standalone} | ${navigator.userAgent}`;
   $('diag').textContent = report;
   $('diag-box').hidden = false;
   if (!ok || peak < 0.05) {
@@ -811,10 +877,13 @@ function finish() {
 }
 
 let noticeTimer;
-function notice(text) {
-  $('notice').textContent = text;
+/** Aviso no topo da lista, com um botão opcional. */
+function notice(text, action, run) {
+  const clear = () => $('notice').replaceChildren();
+  $('notice').replaceChildren(el('span', { textContent: text }),
+    ...(action ? [el('button', { className: 'btn', textContent: action, onclick: () => { clear(); run(); } })] : []));
   clearTimeout(noticeTimer);
-  noticeTimer = setTimeout(() => { $('notice').textContent = ''; }, 10000);
+  noticeTimer = setTimeout(clear, 10000);
 }
 
 function endRun() {

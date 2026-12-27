@@ -11,7 +11,7 @@ body { font: 500 20px/1.35 Barlow, 'Arial Narrow', sans-serif; color: var(--ink)
 button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; touch-action: manipulation; }
 :focus-visible { outline: 3px solid #1769c2; outline-offset: 2px; }
-#home, #editor, #log {
+#home, #picker, #editor, #log {
   min-height: 100dvh; background: var(--ground);
   padding: calc(16px + env(safe-area-inset-top)) max(16px, calc(50vw - 260px)) calc(32px + env(safe-area-inset-bottom));
 }
@@ -56,7 +56,20 @@ summary { min-height: 44px; line-height: 44px; font-weight: 700; }
 #log-days .on { background: var(--correr); color: var(--ink); font-weight: 700; }
 .foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 6px; color: var(--soft); }
 .foot .btn { color: var(--ink); flex: none; }
-#notice:not(:empty) { background: var(--ink); color: #fff; border-radius: 8px; padding: 12px 16px; margin-bottom: 20px; font-weight: 700; }
+#notice:not(:empty) { display: flex; justify-content: space-between; align-items: center; gap: 12px; background: var(--ink); color: #fff; border-radius: 8px; padding: 12px 16px; margin-bottom: 20px; font-weight: 700; position: sticky; top: calc(8px + env(safe-area-inset-top)); z-index: 1; }
+#notice span { overflow-wrap: anywhere; min-width: 0; }
+#notice .btn { border-color: #fff; flex: none; }
+.opts { margin-top: 10px; }
+#list .opts .btn { flex: 1; padding: 8px 6px; }
+.danger { color: #a32912; border-color: #a32912; }
+ul.cards .pin { color: var(--soft); font-size: 18px; }
+#empty { background: var(--sheet); border-radius: 8px; padding: 16px; }
+#picker h2 { margin-top: 26px; }
+.hint { color: var(--soft); margin: 4px 0 14px; }
+#models li { padding: 0; }
+.model { display: block; width: 100%; padding: 16px; border: 0; border-radius: 8px; background: none; text-align: left; }
+.model .about, .model .sum { display: block; color: var(--soft); margin-top: 4px; }
+.model .sum { margin-top: 8px; }
 #month-where { color: var(--soft); font-size: 18px; }
 .account { background: var(--sheet); border-radius: 8px; padding: 14px 16px; margin-bottom: 20px; }
 .account .btn { margin-top: 10px; }
@@ -70,7 +83,7 @@ summary { min-height: 44px; line-height: 44px; font-weight: 700; }
 #mini b { display: block; font-size: 26px; line-height: 1.1; }
 #mini small { font-size: 19px; color: #c6d2d7; }
 #mini-clock { font-size: 46px; line-height: 1; font-weight: 700; color: var(--c); font-variant-numeric: tabular-nums; }
-body.running #home, body.running #editor, body.running #log { padding-bottom: calc(116px + env(safe-area-inset-bottom)); }
+body.running #home, body.running #picker, body.running #editor, body.running #log { padding-bottom: calc(116px + env(safe-area-inset-bottom)); }
 #version { margin-top: 26px; color: var(--soft); font-size: 17px; }
 #resume { margin: 0 0 20px; padding: 16px; background: var(--correr); border-radius: 8px; }
 #resume p { color: var(--ink); font-weight: 700; margin-top: 0; }

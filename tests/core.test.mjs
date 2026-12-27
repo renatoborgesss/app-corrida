@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildPhases, buildCues, totalOf, phaseAt, fmt, addSpan, monthSummary, mergeLogs, mergeWorkouts, applyRemote } from '../core.js';
+import { buildPhases, buildCues, totalOf, phaseAt, fmt, addSpan, monthSummary, mergeLogs, mergeWorkouts, pinnedFirst, copyName, MODELS, applyRemote } from '../core.js';
 
 const w = { warmup: 60, cooldown: 30, repeats: 2, blocks: [{ type: 'correr', dur: 120 }, { type: 'caminhar', dur: 60 }, { type: 'tiro', dur: 180 }] };
 
@@ -88,4 +88,19 @@ test('restaura treinos montados sem trocar os que já existem', () => {
   const r = mergeWorkouts([t], [{ ...t, name: 'outro' }, { ...t, id: 'b', extra: 1 }, { ...t, id: 'c', blocks: [] }, null]);
   assert.deepEqual(r, [t, { ...t, id: 'b' }]);
   assert.equal(mergeWorkouts([t], undefined).length, 1);
+});
+
+test('modelos são treinos válidos, com o tempo que o nome promete', () => {
+  const ok = mergeWorkouts([], MODELS.map((m, i) => ({ ...m, id: `m${i}` })));
+  assert.equal(ok.length, MODELS.length);
+  const time = (n) => totalOf(buildPhases(MODELS.find((m) => m.name === n)));
+  assert.equal(time('1 hora intervalada'), 3600);
+  assert.equal(time('Primeiras corridas'), 1800);
+});
+
+test('cópia ganha nome livre e fixados vêm antes', () => {
+  assert.equal(copyName('Tiros', ['Tiros']), 'Tiros 2');
+  assert.equal(copyName('Tiros 2', ['Tiros', 'Tiros 2']), 'Tiros 3');
+  assert.ok(copyName('x'.repeat(40), []).length <= 40);
+  assert.deepEqual(pinnedFirst([{ id: 1 }, { id: 2, pin: true }, { id: 3 }]).map((w) => w.id), [2, 1, 3]);
 });

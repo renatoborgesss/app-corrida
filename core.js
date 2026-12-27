@@ -11,6 +11,19 @@ export const TYPES = {
   desaquecer: 'Desaquecer',
 };
 
+const b = (type, min, sec = 0) => ({ type, dur: min * 60 + sec });
+const plan = (name, about, warmup, blocks, repeats, cooldown) => ({ name, about, warmup: warmup * 60, blocks, repeats, cooldown: cooldown * 60 });
+
+/** Pontos de partida para um treino novo. */
+export const MODELS = [
+  plan('Caminhada com trote', 'Para quem está parado há um tempo', 5, [b('correr', 0, 30), b('caminhar', 2)], 8, 5),
+  plan('Primeiras corridas', 'Um minuto correndo por vez', 5, [b('correr', 1), b('caminhar', 2)], 7, 4),
+  plan('Corrida com tiro', 'Mistura corrida leve e trechos rápidos', 5, [b('correr', 2), b('caminhar', 1), b('tiro', 3), b('caminhar', 1)], 3, 5),
+  plan('Tiros curtos', 'Rápido por 30 segundos, com descanso longo', 8, [b('tiro', 0, 30), b('caminhar', 1, 30)], 8, 6),
+  plan('1 hora intervalada', 'Treino longo com pausas para caminhar', 5, [b('correr', 3), b('caminhar', 2)], 10, 5),
+  plan('Corrida contínua', '20 minutos correndo sem parar', 5, [b('correr', 20)], 1, 5),
+];
+
 /** Transforma o treino em uma lista plana de etapas com início e fim em segundos. */
 export function buildPhases(w) {
   const phases = [];
@@ -120,9 +133,21 @@ export function mergeWorkouts(current, incoming) {
   if (!Array.isArray(incoming)) return current;
   const ids = new Set(current.map((w) => w.id));
   const fresh = incoming.filter((w) => validWorkout(w) && !ids.has(w.id) && ids.add(w.id));
-  return [...current, ...fresh.map(({ id, name, warmup, cooldown, repeats, blocks }) => ({
-    id, name: name.slice(0, 40), warmup, cooldown, repeats, blocks: blocks.map(({ type, dur }) => ({ type, dur })),
+  return [...current, ...fresh.map(({ id, name, warmup, cooldown, repeats, blocks, pin }) => ({
+    id, name: name.slice(0, 40), warmup, cooldown, repeats, blocks: blocks.map(({ type, dur }) => ({ type, dur })), ...(pin === true && { pin }),
   }))];
+}
+
+/** Os fixados vêm primeiro; dentro de cada grupo vale a ordem da lista. */
+export const pinnedFirst = (list) => [...list.filter((w) => w.pin), ...list.filter((w) => !w.pin)];
+
+/** Nome livre para uma cópia: "Tiros", "Tiros 2", "Tiros 3". Cabe no limite de 40 letras. */
+export function copyName(name, taken) {
+  const base = name.replace(/ \d+$/, '');
+  for (let n = 2; ; n++) {
+    const next = `${base.slice(0, 39 - String(n).length)} ${n}`;
+    if (!taken.includes(next)) return next;
+  }
 }
 
 /**

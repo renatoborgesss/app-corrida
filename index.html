@@ -18,12 +18,12 @@
 </head>
 <body>
 <main id="home">
-  <header><h1>Ritmo</h1><button id="new" class="btn">Novo treino</button></header>
+  <header><h1>Ritmo</h1><button id="new" class="btn dark">Novo treino</button></header>
   <section id="resume" class="note" hidden>
     <p id="resume-text"></p>
     <div class="row"><button id="resume-yes" class="btn dark">Continuar</button><button id="resume-no" class="btn">Descartar</button></div>
   </section>
-  <p id="notice" role="status"></p>
+  <div id="notice" role="status"></div>
   <section id="safari" class="alert" hidden>
     <h2>Abra no Safari</h2>
     <p>No iPhone, os avisos sonoros podem não tocar neste navegador. Copie o endereço desta página e abra no Safari.</p>
@@ -33,6 +33,7 @@
     <button id="open-log" class="btn">Ver registro</button>
   </section>
   <label class="check"><input type="checkbox" id="use-gps"><span><b>Medir distância com GPS</b><small>Só com a tela acesa e o Ritmo aberto. Desligue na esteira.</small></span></label>
+  <p id="empty" hidden>Você não tem treinos salvos. Toque em “Novo treino” para montar um.</p>
   <ul id="list" class="cards"></ul>
   <section class="note">
     <h2>Antes de sair</h2>
@@ -46,7 +47,15 @@
     <p>No iPhone, abra no Safari, toque em Compartilhar e em “Adicionar à Tela de Início”. No Android, abra o menu do Chrome e toque em “Instalar app”.</p>
     <p>Instale antes de começar a registrar: o app instalado guarda os dados separado do navegador, e o Safari pode apagar os dados de um site que você fica dias sem abrir.</p>
   </section>
-  <p id="version">Versão 7</p>
+  <p id="version">Versão 8</p>
+</main>
+
+<main id="picker" hidden>
+  <header><h1>Novo treino</h1><button id="picker-back" class="btn">Voltar</button></header>
+  <button id="blank" class="btn go">Montar do zero</button>
+  <h2>Ou comece por um modelo</h2>
+  <p class="hint">Toque em um deles para ajustar os tempos antes de salvar.</p>
+  <ul id="models" class="cards"></ul>
 </main>
 
 <main id="editor" hidden>
