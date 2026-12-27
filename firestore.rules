@@ -63,9 +63,9 @@ service cloud.firestore {
         allow create, update: if mine() && validId(runId) && valid(request.resource.data);
 
         // Rota do GPS em texto. Só existe junto de um treino registrado.
-        match /route/gps {
+        match /route/{part} {
           allow read, delete: if mine();
-          allow create, update: if mine()
+          allow create, update: if mine() && part == 'gps'
             && request.resource.data.keys().hasOnly(['points'])
             && request.resource.data.points is string && request.resource.data.points.size() <= 900000
             && exists(/databases/$(database)/documents/users/$(uid)/runs/$(runId));
@@ -75,9 +75,9 @@ service cloud.firestore {
         allow read, delete: if mine();
         allow create, update: if mine() && validId(workoutId) && validWorkout(request.resource.data);
       }
-      match /settings/app {
+      match /settings/{name} {
         allow read, delete: if mine();
-        allow create, update: if mine()
+        allow create, update: if mine() && name == 'app'
           && request.resource.data.keys().hasOnly(['gps', 'at']) && request.resource.data.keys().hasAll(['gps', 'at'])
           && request.resource.data.gps is bool && whole(request.resource.data.at, 1, 4102444800000);
       }
