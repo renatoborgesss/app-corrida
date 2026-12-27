@@ -85,7 +85,7 @@ export function gpx(name, from, points) {
     parts.at(-1).push(`<trkpt lat="${lat}" lon="${lon}"><time>${new Date(Math.round(from + t) * 1000).toISOString().replace('.000', '')}</time></trkpt>`);
   });
   return `<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="Ritmo" xmlns="http://www.topografix.com/GPX/1/1">
+<gpx version="1.1" creator="Running 67" xmlns="http://www.topografix.com/GPX/1/1">
 <trk><name>${xml(name)}</name><type>running</type>
 ${parts.map((p) => `<trkseg>\n${p.join('\n')}\n</trkseg>`).join('\n')}
 </trk>

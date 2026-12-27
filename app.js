@@ -618,7 +618,7 @@ async function showRoute(it, box) {
       msg.textContent = 'Não consegui carregar todas as ruas. Confira a internet.';
       drawn.delete(it.id); // ao abrir de novo, tenta outra vez
     });
-    const file = new File([gpx(it.name, track.t0 ?? it.start / 1000, track.points)], `ritmo-${dayStamp(it.start)}.gpx`, { type: 'application/gpx+xml' });
+    const file = new File([gpx(it.name, track.t0 ?? it.start / 1000, track.points)], `running-67-${dayStamp(it.start)}.gpx`, { type: 'application/gpx+xml' });
     drawn.set(it.id, [map, msg, el('div', { className: 'row' },
       el('button', { className: 'btn', textContent: streets ? 'Esconder ruas' : 'Mostrar ruas', onclick: () => {
         streets = !streets;
@@ -681,7 +681,7 @@ const readRoutes = () => allTracks().then((all) => {
 
 $('export').onclick = async () => {
   $('backup-msg').textContent = routes ? '' : 'Não consegui ler as rotas. A cópia vai sem elas.';
-  const file = new File([JSON.stringify({ app: 'ritmo', v: 2, items: logs.map(({ up, route, ...i }) => i), workouts: workouts.map(cleanWorkout), programs: programs.map(cleanProgram), days: prefs.days ?? {}, program: prefs.program ?? '', routes: routes ?? [] })], 'ritmo-registro.json', { type: 'application/json' });
+  const file = new File([JSON.stringify({ app: 'ritmo', v: 2, items: logs.map(({ up, route, ...i }) => i), workouts: workouts.map(cleanWorkout), programs: programs.map(cleanProgram), days: prefs.days ?? {}, program: prefs.program ?? '', routes: routes ?? [] })], 'running-67-registro.json', { type: 'application/json' });
   await deliver(file);
 };
 $('import').onclick = () => $('import-file').click();
@@ -719,7 +719,7 @@ $('import-file').onchange = async () => {
     sync();
     $('backup-msg').textContent = `Cópia restaurada: ${countText(logs.filter((i) => !had.has(i.id)).length)} a mais no registro.${lost ? ` Rotas que não puderam ser lidas: ${lost}.` : ''}`;
   } catch {
-    $('backup-msg').textContent = 'Esse arquivo não é uma cópia do Ritmo.';
+    $('backup-msg').textContent = 'Esse arquivo não é uma cópia do Running 67.';
   }
 };
 
@@ -906,7 +906,7 @@ $('acc-in').onclick = () => {
   $('acc-msg').textContent = 'Conclua a entrada na janela do Google.';
   const slow = setTimeout(() => {
     if (!account) $('acc-msg').textContent = standalone
-      ? 'Se a janela do Google não voltar para cá, o iPhone bloqueou a entrada pelo app instalado. Abra o Ritmo no Safari e entre por lá.'
+      ? 'Se a janela do Google não voltar para cá, o iPhone bloqueou a entrada pelo app instalado. Abra o Running 67 no Safari e entre por lá.'
       : 'Ainda esperando a janela do Google. Se ela não abriu, toque em entrar de novo.';
   }, 30000);
   cloud.signIn().then(() => { $('acc-msg').textContent = ''; }, (e) => {
@@ -1139,7 +1139,7 @@ async function testSound() {
     log.estadoSessao = session?.state ?? '-';
   }
   log.nivel = peak.toFixed(2);
-  report = `Ritmo v11 | ${Object.entries(log).map(([k, v]) => `${k}: ${v}`).join(' | ')} | instalado: ${standalone} | ${navigator.userAgent}`;
+  report = `Running 67 v12 | ${Object.entries(log).map(([k, v]) => `${k}: ${v}`).join(' | ')} | instalado: ${standalone} | ${navigator.userAgent}`;
   $('diag').textContent = report;
   $('diag-box').hidden = false;
   if (!ok || peak < 0.05) {
