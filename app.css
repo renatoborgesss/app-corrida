@@ -2,7 +2,7 @@
 @font-face { font-family: Barlow; font-weight: 700; src: url(fonts/barlow-condensed-latin-700-normal.woff2) format('woff2'); font-display: swap; }
 :root {
   --ground: #e6ecee; --sheet: #fbfcfc; --ink: #0c1215; --soft: #48575e; --rule: #6f8087;
-  --correr: #ffb400; --caminhar: #45cdbd; --tiro: #ff5a3c; --aquecer: #9fb6c3; --desaquecer: #9fb6c3;
+  --correr: #ffb400; --caminhar: #45cdbd; --tiro: #ff5a3c; --aquecer: #9fb6c3; --desaquecer: #9fb6c3; --extra: #e6ecee;
 }
 * { box-sizing: border-box; margin: 0; }
 [hidden] { display: none !important; }
@@ -34,7 +34,7 @@ ul.cards .head span { font-size: 26px; font-variant-numeric: tabular-nums; }
 .strip span { min-width: 0; box-shadow: inset -1px 0 0 rgb(12 18 21 / .55); }
 [data-phase=correr] { --c: var(--correr); } [data-phase=caminhar] { --c: var(--caminhar); }
 [data-phase=tiro] { --c: var(--tiro); } [data-phase=aquecer] { --c: var(--aquecer); }
-[data-phase=desaquecer] { --c: var(--desaquecer); }
+[data-phase=desaquecer] { --c: var(--desaquecer); } [data-phase=extra] { --c: var(--extra); }
 .strip span { background: var(--c); }
 .note { margin-top: 26px; }
 .note p { color: var(--soft); margin: 6px 0 12px; max-width: 34em; }

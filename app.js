@@ -1,4 +1,4 @@
-import { LEAD, TYPES, buildPhases, buildCues, totalOf, phaseAt, fmt, addSpan, monthSummary, mergeLogs, mergeWorkouts, pinnedFirst, copyName, MODELS, applyRemote } from './core.js';
+import { LEAD, TYPES, buildPhases, buildCues, totalOf, phaseAt, fmt, addSpan, openEnded, monthSummary, mergeLogs, mergeWorkouts, pinnedFirst, copyName, MODELS, applyRemote } from './core.js';
 import { createTrack, fmtKm, fmtPace, cleanPoints, GAP } from './gps.js';
 import { saveTrack, loadTrack, allTracks, dropTrack } from './tracks.js';
 import { connect } from './cloud.js';
@@ -133,8 +133,10 @@ function renderHome() {
   const s = run ? null : savedSession();
   $('resume').hidden = !s;
   if (s) {
-    $('resume-text').textContent = s.ended ? `O treino “${s.w.name}” terminou com o app fechado. Registrar mesmo assim?` : 'Você tem um treino em andamento.';
-    $('resume-yes').textContent = s.ended ? 'Registrar' : 'Continuar';
+    $('resume-text').textContent = s.ended ? `Falta finalizar o treino “${s.w.name}”. Ele tem ${fmt(sum(addSpan(openEnded(buildPhases(s.w)), s.mark, s.until, { ...s.done })))}.`
+      : 'Você tem um treino em andamento.';
+    $('resume-end').hidden = !s.ended;
+    $('resume-yes').hidden = s.old; // horas depois, continuar somaria o tempo em que o app ficou fechado
   }
   renderMonth();
   show('home');
@@ -164,16 +166,20 @@ let account = load('conta', null); // { uid, email } de quem entrou
 let removed = load('apagados', []); // [{ id, uid }] ainda não apagados na conta
 
 /** Devolve o item gravado, ou null se foi curto demais. */
-function record({ w, startedAt, done, completed, id, track }) {
+function record({ w, startedAt, done, completed, id, track, atEnd }, plannedOnly = false) {
+  if (plannedOnly && atEnd) done = atEnd.done;
   if (sum(done) < MIN_LOG) {
     if (id) dropTrack(id).catch(() => {});
     return null;
   }
-  const gps = track?.summary();
-  if (gps) saveTrack(id, track.save()).then(readRoutes, routeFailed);
+  const cutAt = plannedOnly && atEnd;
+  const gps = cutAt ? atEnd.gps : track?.summary();
+  const route = gps && track.save();
+  if (route && cutAt) route.points.length = Math.min(route.points.length, atEnd.points);
+  if (gps) saveTrack(id, route).then(readRoutes, routeFailed);
   const item = {
     id: id ?? uid(), start: startedAt, name: w.name, completed,
-    done: Object.fromEntries(Object.entries(done).map(([k, v]) => [k, Math.round(v)])),
+    done: Object.fromEntries(Object.entries(done).map(([k, v]) => [k, Math.min(86400, Math.round(v))])),
     ...(gps && { gps }),
   };
   logs.push(item);
@@ -650,19 +656,19 @@ function stopGps() {
 function onPosition({ coords, timestamp }) {
   gpsError = '';
   const pos = run ? position() : -1;
-  if (!run?.track || run.paused || pos < 0 || pos >= run.total) return;
+  if (!run?.track || run.paused || pos < 0) return;
   if (Date.now() - timestamp > GAP * 1000) return; // posição velha, de antes de abrir
   run.track.add({ t: Date.now() / 1000, lat: coords.latitude, lon: coords.longitude, acc: coords.accuracy },
-    run.phases[phaseAt(run.phases, pos)].type);
+    (run.phases[phaseAt(run.phases, pos)] ?? run.phases.at(-1)).type);
 }
 const routeFailed = (e) => { console.warn('rota', e); notice('A distância foi salva, mas não consegui guardar a rota.'); };
 
-/** Guarda a rota parcial: se o iPhone fechar o app, perde no máximo 15 segundos. */
-function keepRoute() {
-  if (!run?.track || Date.now() - run.kept < 15000) return;
+/** Guarda o treino parcial: se o iPhone fechar o app, perde no máximo 15 segundos. */
+function keepSafe() {
+  if (!run || Date.now() - run.kept < 15000) return;
   run.kept = Date.now();
   persist();
-  saveTrack(run.id, run.track.save()).catch((e) => console.warn('rota', e));
+  if (run.track) saveTrack(run.id, run.track.save()).catch((e) => console.warn('rota', e));
 }
 
 function drawGps() {
@@ -686,11 +692,22 @@ let relock;
 const position = () => (run.paused ? run.at : (Date.now() - run.anchor) / 1000);
 const persist = () => save('andamento', {
   w: run.w, anchor: run.anchor, paused: run.paused, at: run.at, startedAt: run.startedAt, done: run.done, mark: run.mark, id: run.id, gps: !!run.track,
+  atEnd: run.atEnd, seen: Date.now(),
 });
+
+/** Acabaram os blocos e a pessoa ainda não finalizou. */
+const inExtra = () => !!run && position() >= run.total;
 
 /** Soma o tempo realmente feito desde a última marca; blocos pulados não entram. */
 function logTime(pos) {
-  addSpan(run.phases, run.mark, pos, run.done);
+  const phases = openEnded(run.phases);
+  if (pos >= run.total && !run.atEnd) {
+    // Retrato do fim dos blocos, para poder salvar sem o tempo extra.
+    addSpan(phases, run.mark, run.total, run.done);
+    run.mark = Math.max(run.mark, run.total);
+    run.atEnd = { done: { ...run.done }, gps: run.track?.summary() ?? null, points: run.track?.save().points.length ?? 0 };
+  }
+  addSpan(phases, run.mark, pos, run.done);
   run.mark = Math.max(run.mark, pos);
 }
 
@@ -702,6 +719,10 @@ function savedSession() {
   s.done ??= {};
   s.mark ??= pos;
   s.startedAt ??= s.anchor;
+  // Fechado no tempo extra: só conta até a última vez que o app esteve aberto.
+  const total = totalOf(buildPhases(s.w));
+  s.until = s.paused ? s.at : Math.max(Math.min(pos, total), ((s.seen ?? 0) - s.anchor) / 1000);
+  s.old = s.ended && Date.now() - (s.seen ?? 0) > 3600e3;
   return s;
 }
 
@@ -723,7 +744,7 @@ async function start(w, saved) {
     w: structuredClone(w), phases, cues: buildCues(phases), total: totalOf(phases),
     anchor: Date.now() + LEAD * 1000, paused: false, at: -LEAD, nextCue: 0, shown: null,
     startedAt: Date.now(), done: {}, mark: 0, id, track, kept: Date.now(),
-    ...(saved && { anchor: saved.anchor, paused: saved.paused, at: saved.at, startedAt: saved.startedAt, done: saved.done, mark: saved.mark }),
+    ...(saved && { anchor: saved.anchor, paused: saved.paused, at: saved.at, startedAt: saved.startedAt, done: saved.done, mark: saved.mark, atEnd: saved.atEnd }),
   };
   const mine = run;
   strip($('pl-strip'), phases);
@@ -781,38 +802,39 @@ function tick() {
     }
   }
   if (!run.paused) logTime(pos);
-  keepRoute();
-  if (pos >= run.total) finish();
-  else draw();
+  keepSafe();
+  draw();
 }
 
 function draw() {
   const pos = position();
   const lead = pos < 0;
-  const i = lead ? -1 : phaseAt(run.phases, pos);
+  const extra = pos >= run.total;
+  const i = lead ? -1 : extra ? run.phases.length : phaseAt(run.phases, pos);
   const p = run.phases[i];
   const next = run.phases[i + 1];
   const player = $('player');
   if (run.shown !== i) {
     const first = run.shown === null;
     run.shown = i;
-    player.dataset.phase = p?.type ?? 'aquecer';
-    $('phase').textContent = p ? TYPES[p.type] : 'Prepare-se';
-    $('next').textContent = next ? `Depois: ${TYPES[next.type].toLowerCase()} ${fmt(next.dur)}` : 'Último bloco';
-    $('round').textContent = p?.round && run.w.repeats > 1 ? `Volta ${p.round} de ${run.w.repeats}` : run.w.name;
+    player.dataset.phase = extra ? 'extra' : p?.type ?? 'aquecer';
+    $('phase').textContent = extra ? 'Tempo extra' : p ? TYPES[p.type] : 'Prepare-se';
+    $('next').textContent = extra ? 'O treino só termina quando você finalizar' : next ? `Depois: ${TYPES[next.type].toLowerCase()} ${fmt(next.dur)}` : 'Último bloco';
+    $('round').textContent = extra ? 'Blocos concluídos' : p?.round && run.w.repeats > 1 ? `Volta ${p.round} de ${run.w.repeats}` : run.w.name;
+    controls();
     player.classList.remove('flash');
     if (!first) { void player.offsetWidth; player.classList.add('flash'); }
   }
-  const clock = fmt(Math.ceil(lead ? -pos : p.end - pos));
+  const clock = extra ? `+${fmt(Math.floor(pos - run.total))}` : fmt(Math.ceil(lead ? -pos : p.end - pos));
   $('clock').textContent = clock;
   $('clock').classList.toggle('long', clock.length > 4);
-  $('left').textContent = `Faltam ${fmt(Math.ceil(run.total - Math.max(0, pos)))}`;
-  $('head').style.width = `${Math.max(0, pos / run.total) * 100}%`;
+  $('left').textContent = extra ? `Total ${fmt(sum(run.done))}` : `Faltam ${fmt(Math.ceil(run.total - Math.max(0, pos)))}`;
+  $('head').style.width = `${Math.min(1, Math.max(0, pos / run.total)) * 100}%`;
   $('pause').textContent = run.paused ? 'Continuar' : 'Pausar';
   drawGps();
-  $('mini').dataset.phase = p?.type ?? 'aquecer';
+  $('mini').dataset.phase = $('player').dataset.phase;
   $('mini-phase').textContent = $('phase').textContent;
-  $('mini-next').textContent = run.paused ? 'Pausado. Voltar ao timer' : soundOff() ? 'Som interrompido. Toque aqui' : 'Voltar ao timer';
+  $('mini-next').textContent = run.paused ? 'Pausado. Voltar ao timer' : soundOff() ? 'Som interrompido. Toque aqui' : extra ? 'Falta finalizar o treino' : 'Voltar ao timer';
   $('mini-clock').textContent = clock;
   $('warn').textContent = soundOff() ? 'Som interrompido. Toque na tela para religar.'
     : wakeFailed ? 'A tela pode apagar sozinha. Desative o Bloqueio Automático nos Ajustes.' : '';
@@ -840,13 +862,18 @@ function showMini() {
 $('mini').onclick = () => { if (!run) return; show('player'); setLocked(false); tick(); };
 $('browse').onclick = () => renderHome();
 
-function finish() {
+/** Só a pessoa chama, pelo botão Finalizar. `plannedOnly` deixa o tempo extra de fora. */
+function finish(plannedOnly) {
+  if (!run) return;
+  if (!run.paused) logTime(position());
   clearInterval(timer);
+  clearTimeout(relock);
+  silence();
   letSleep();
   stopGps();
   localStorage.removeItem('andamento');
-  const total = run.total;
-  const item = record({ ...run, completed: true });
+  const total = sum(plannedOnly ? run.atEnd.done : run.done);
+  const item = record({ ...run, completed: true }, plannedOnly);
   run = null;
   const player = $('player');
   player.classList.remove('locked', 'flash');
@@ -868,11 +895,7 @@ function finish() {
   }
   $('head').style.width = '100%';
   $('pause').textContent = 'Voltar aos treinos';
-  $('see-log').hidden = false;
-  for (const id of ['prev', 'skip', 'stop', 'lock', 'browse']) $(id).hidden = true;
-  // Terminou enquanto a pessoa via a lista: mostra o resultado. No editor ou no registro, não interrompe.
-  if (!$('home').hidden) show('player');
-  showMini();
+  controls();
   refresh();
 }
 
@@ -889,7 +912,7 @@ function notice(text, action, run) {
 function endRun() {
   if (run) {
     if (!run.paused) logTime(position());
-    const item = record({ ...run, completed: false });
+    const item = record({ ...run, completed: inExtra() });
     notice(item ? 'Treino encerrado e salvo no registro.' : 'Treino encerrado com menos de 1 minuto: não foi salvo no registro.');
   }
   clearInterval(timer);
@@ -907,11 +930,22 @@ function leave() {
 }
 
 /* ---------- Trava ---------- */
+/** Mostra só os botões que servem agora: nos blocos, no tempo extra ou no fim. */
+function controls() {
+  const extra = inExtra();
+  for (const id of ['prev', 'skip', 'stop']) $(id).hidden = !run || extra;
+  for (const id of ['lock', 'browse']) $(id).hidden = !run;
+  for (const id of ['end', 'end-plan']) $(id).hidden = !extra;
+  $('pause').classList.toggle('big', !extra);
+  $('see-log').hidden = !!run;
+}
+$('end').onclick = () => finish(false);
+$('end-plan').onclick = () => finish(true);
+
 function setLocked(on) {
   $('player').classList.toggle('locked', on);
-  for (const id of ['prev', 'skip', 'stop', 'lock', 'browse']) $(id).hidden = false;
+  controls();
   $('stop').textContent = 'Encerrar';
-  $('see-log').hidden = true;
   clearTimeout(relock);
   if (!on) armRelock();
 }
@@ -996,12 +1030,15 @@ document.addEventListener('visibilitychange', () => {
   tick();
 });
 
-$('resume-yes').onclick = async () => {
+$('resume-yes').onclick = () => {
   const s = savedSession();
   if (!s) { renderHome(); return; }
-  if (!s.ended) { start(s.w, s); return; }
-  const phases = buildPhases(s.w);
-  addSpan(phases, s.mark, totalOf(phases), s.done);
+  start(s.w, s);
+};
+$('resume-end').onclick = async () => {
+  const s = savedSession();
+  if (!s) { renderHome(); return; }
+  addSpan(openEnded(buildPhases(s.w)), s.mark, s.until, s.done);
   const old = s.gps && await loadTrack(s.id).catch(() => null);
   if (!savedSession()) return;
   record({ ...s, completed: true, track: old ? createTrack(old) : null });

@@ -68,6 +68,9 @@ export function fmt(sec) {
   return h ? `${h}:${String(mm).padStart(2, '0')}:${ss}` : `${mm}:${ss}`;
 }
 
+/** As mesmas etapas com a última sem fim: o tempo extra conta como o tipo dela. */
+export const openEnded = (phases) => phases.map((p, i) => (i === phases.length - 1 ? { ...p, end: Infinity } : p));
+
 /** Soma em `into` os segundos de cada tipo entre as posições `from` e `to`. */
 export function addSpan(phases, from, to, into) {
   for (const p of phases) {

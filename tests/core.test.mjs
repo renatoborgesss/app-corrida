@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildPhases, buildCues, totalOf, phaseAt, fmt, addSpan, monthSummary, mergeLogs, mergeWorkouts, pinnedFirst, copyName, MODELS, applyRemote } from '../core.js';
+import { buildPhases, buildCues, totalOf, phaseAt, fmt, addSpan, openEnded, monthSummary, mergeLogs, mergeWorkouts, pinnedFirst, copyName, MODELS, applyRemote } from '../core.js';
 
 const w = { warmup: 60, cooldown: 30, repeats: 2, blocks: [{ type: 'correr', dur: 120 }, { type: 'caminhar', dur: 60 }, { type: 'tiro', dur: 180 }] };
 
@@ -103,4 +103,10 @@ test('cópia ganha nome livre e fixados vêm antes', () => {
   assert.equal(copyName('Tiros 2', ['Tiros', 'Tiros 2']), 'Tiros 3');
   assert.ok(copyName('x'.repeat(40), []).length <= 40);
   assert.deepEqual(pinnedFirst([{ id: 1 }, { id: 2, pin: true }, { id: 3 }]).map((w) => w.id), [2, 1, 3]);
+});
+
+test('tempo extra soma no tipo do último bloco', () => {
+  const p = buildPhases({ warmup: 0, cooldown: 0, repeats: 1, blocks: [{ type: 'correr', dur: 60 }, { type: 'caminhar', dur: 30 }] });
+  assert.deepEqual(addSpan(openEnded(p), 0, 150, {}), { correr: 60, caminhar: 90 });
+  assert.equal(p.at(-1).end, 90);
 });

@@ -20,6 +20,10 @@ Fica primeiro em `localStorage`, na chave `registros`. Quem entra com Google tam
 
 `gps` é o resumo `{ m, moving, by }`: metros, segundos em movimento e, por tipo de bloco, metros e segundos. Os limites de `core.js` e de `firestore.rules` precisam ser iguais.
 
+## Fim do treino
+
+Quando os blocos acabam, o app avisa e entra em tempo extra: cronômetro, distância e ritmo seguem até a pessoa tocar em Finalizar. O tempo extra conta como o tipo do último bloco. Se o app fechar antes disso, a lista oferece finalizar com o tempo até a última vez em que ele esteve aberto.
+
 ## GPS e rotas
 
 - O navegador só entrega posição com o app visível. Com a tela bloqueada ou em outro app, a distância para e a rota abre um trecho novo.
