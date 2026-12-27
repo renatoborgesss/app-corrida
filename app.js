@@ -149,7 +149,7 @@ const shift = (d) => { const t = new Date(view.y, view.m + d, 1); openLog(t.getF
 $('log-prev').onclick = () => shift(-1);
 $('log-next').onclick = () => shift(1);
 $('log-back').onclick = () => renderHome();
-$('open-log').onclick = () => { const n = new Date(); $('backup-msg').textContent = $('acc-msg').textContent = ''; reach().catch(() => {}); openLog(n.getFullYear(), n.getMonth()); };
+$('open-log').onclick = $('see-log').onclick = () => { const n = new Date(); $('backup-msg').textContent = $('acc-msg').textContent = ''; reach().catch(() => {}); openLog(n.getFullYear(), n.getMonth()); };
 
 $('export').onclick = async () => {
   const file = new File([JSON.stringify({ app: 'ritmo', v: 1, items: logs.map(({ up, ...i }) => i), workouts }, null, 1)], 'ritmo-registro.json', { type: 'application/json' });
@@ -459,7 +459,7 @@ async function testSound() {
     log.estadoSessao = session?.state ?? '-';
   }
   log.nivel = peak.toFixed(2);
-  report = `Ritmo v5 | ${Object.entries(log).map(([k, v]) => `${k}: ${v}`).join(' | ')} | instalado: ${standalone} | ${navigator.userAgent}`;
+  report = `Ritmo v6 | ${Object.entries(log).map(([k, v]) => `${k}: ${v}`).join(' | ')} | instalado: ${standalone} | ${navigator.userAgent}`;
   $('diag').textContent = report;
   $('diag-box').hidden = false;
   if (!ok || peak < 0.05) {
@@ -657,13 +657,14 @@ function finish() {
   if (item) {
     const d = new Date(item.start);
     const n = monthSummary(logs, d.getFullYear(), d.getMonth()).count;
-    $('next').textContent = `Registrado: ${countText(n)} em ${d.toLocaleDateString('pt-BR', { month: 'long' })}`;
+    $('next').textContent = `Salvo no registro: ${countText(n)} em ${d.toLocaleDateString('pt-BR', { month: 'long' })}`;
   } else {
-    $('next').textContent = 'Menos de 1 minuto: não entra no registro';
+    $('next').textContent = 'Não foi salvo no registro: só contam treinos de 1 minuto ou mais';
   }
   $('warn').textContent = $('left').textContent = '';
   $('head').style.width = '100%';
   $('pause').textContent = 'Voltar aos treinos';
+  $('see-log').hidden = false;
   for (const id of ['prev', 'skip', 'stop', 'lock', 'browse']) $(id).hidden = true;
   // Terminou enquanto a pessoa via a lista: mostra o resultado. No editor ou no registro, não interrompe.
   if (!$('home').hidden) show('player');
@@ -671,10 +672,18 @@ function finish() {
   refresh();
 }
 
+let noticeTimer;
+function notice(text) {
+  $('notice').textContent = text;
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => { $('notice').textContent = ''; }, 10000);
+}
+
 function endRun() {
   if (run) {
     if (!run.paused) logTime(position());
-    record({ ...run, completed: false });
+    const item = record({ ...run, completed: false });
+    notice(item ? 'Treino encerrado e salvo no registro.' : 'Treino encerrado com menos de 1 minuto: não foi salvo no registro.');
   }
   clearInterval(timer);
   clearTimeout(relock);
@@ -694,6 +703,7 @@ function setLocked(on) {
   $('player').classList.toggle('locked', on);
   for (const id of ['prev', 'skip', 'stop', 'lock', 'browse']) $(id).hidden = false;
   $('stop').textContent = 'Encerrar';
+  $('see-log').hidden = true;
   clearTimeout(relock);
   if (!on) armRelock();
 }
