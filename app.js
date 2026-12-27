@@ -1,4 +1,4 @@
-import { LEAD, TYPES, buildPhases, buildCues, totalOf, phaseAt, fmt } from './core.js';
+import { LEAD, TYPES, buildPhases, buildCues, totalOf, phaseAt, fmt, addSpan, monthSummary, mergeLogs } from './core.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => {
@@ -13,6 +13,8 @@ const save = (k, v) => {
   try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* sem armazenamento: segue só na memória */ }
 };
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 
 /* ---------- Treinos ---------- */
 const B = (type, dur) => ({ type, dur });
@@ -38,7 +40,7 @@ function summary(w) {
 }
 
 function show(id) {
-  for (const s of ['home', 'editor', 'player']) $(s).hidden = s !== id;
+  for (const s of ['home', 'editor', 'log', 'player']) $(s).hidden = s !== id;
   scrollTo(0, 0);
 }
 
@@ -55,9 +57,108 @@ function renderHome() {
         el('button', { className: 'btn dark', textContent: 'Começar', onclick: () => start(w) }),
         el('button', { className: 'btn', textContent: 'Editar', onclick: () => openEditor(w) })));
   }));
-  $('resume').hidden = !pendingSession();
+  const s = savedSession();
+  $('resume').hidden = !s;
+  if (s) {
+    $('resume-text').textContent = s.ended ? `O treino “${s.w.name}” terminou com o app fechado. Registrar mesmo assim?` : 'Você tem um treino em andamento.';
+    $('resume-yes').textContent = s.ended ? 'Registrar' : 'Continuar';
+  }
+  const now = new Date();
+  const m = monthSummary(logs, now.getFullYear(), now.getMonth());
+  $('month-name').textContent = monthName(now.getFullYear(), now.getMonth());
+  $('month-count').textContent = countText(m.count);
   show('home');
 }
+
+/* ---------- Registro ----------
+   Fica só neste aparelho. Cada item: { id, start (ms), name, done: {tipo: segundos}, completed }. */
+const MIN_LOG = 60; // menos de 1 minuto não conta como treino
+let logs = load('registros', { v: 1, items: [] }).items;
+let view = null; // mês aberto na tela de registro
+
+const cap = (t) => t[0].toUpperCase() + t.slice(1);
+const monthName = (y, m) => cap(new Date(y, m, 1).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }));
+const countText = (n) => `${n} ${n === 1 ? 'treino' : 'treinos'}`;
+const sum = (done) => Object.values(done).reduce((a, b) => a + b, 0);
+const saveLogs = () => save('registros', { v: 1, items: logs });
+
+/** Devolve o item gravado, ou null se foi curto demais. */
+function record({ w, startedAt, done, completed }) {
+  if (sum(done) < MIN_LOG) return null;
+  const item = {
+    id: uid(), start: startedAt, name: w.name, completed,
+    done: Object.fromEntries(Object.entries(done).map(([k, v]) => [k, Math.round(v)])),
+  };
+  logs.push(item);
+  saveLogs();
+  navigator.storage?.persist?.().catch(() => {});
+  return item;
+}
+
+function openLog(y, m) {
+  view = { y, m };
+  const s = monthSummary(logs, y, m);
+  const now = new Date();
+  $('log-month').textContent = monthName(y, m);
+  $('log-next').disabled = y === now.getFullYear() && m === now.getMonth();
+  $('log-count').textContent = countText(s.count);
+  $('log-time').textContent = s.count ? `${fmt(s.total)} no total, ${fmt(s.running)} correndo` : 'Nenhum treino neste mês.';
+  const blanks = Array.from({ length: new Date(y, m, 1).getDay() }, () => el('span'));
+  const days = Array.from({ length: new Date(y, m + 1, 0).getDate() }, (_, i) => {
+    const n = s.days[i + 1] || 0;
+    const d = el('span', { textContent: i + 1, className: n ? 'on' : '' });
+    if (n) d.setAttribute('aria-label', `Dia ${i + 1}: ${countText(n)}`);
+    return d;
+  });
+  $('log-days').replaceChildren(...['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].map((t) => el('b', { textContent: t })), ...blanks, ...days);
+  $('log-list').replaceChildren(...s.items.map((it) => {
+    const del = el('button', { className: 'btn', textContent: 'Apagar' });
+    del.onclick = () => {
+      if (del.textContent === 'Apagar') { del.textContent = 'Apagar mesmo?'; return; }
+      logs = logs.filter((x) => x.id !== it.id);
+      saveLogs();
+      openLog(y, m);
+    };
+    const when = new Date(it.start).toLocaleString('pt-BR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    return el('li', {},
+      el('div', { className: 'head' }, el('b', { textContent: it.name }), el('span', { textContent: fmt(sum(it.done)) })),
+      el('div', { className: 'foot' }, el('p', { textContent: it.completed ? when : `${when}, encerrado antes do fim` }), del));
+  }));
+  show('log');
+}
+const shift = (d) => { const t = new Date(view.y, view.m + d, 1); openLog(t.getFullYear(), t.getMonth()); };
+$('log-prev').onclick = () => shift(-1);
+$('log-next').onclick = () => shift(1);
+$('log-back').onclick = () => renderHome();
+$('open-log').onclick = () => { const n = new Date(); $('backup-msg').textContent = ''; openLog(n.getFullYear(), n.getMonth()); };
+
+$('export').onclick = async () => {
+  const file = new File([JSON.stringify({ app: 'ritmo', v: 1, items: logs, workouts }, null, 1)], 'ritmo-registro.json', { type: 'application/json' });
+  if (navigator.canShare?.({ files: [file] })) {
+    await navigator.share({ files: [file] }).catch(() => {});
+  } else {
+    const a = el('a', { href: URL.createObjectURL(file), download: file.name });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  }
+};
+$('import').onclick = () => $('import-file').click();
+$('import-file').onchange = async () => {
+  const [file] = $('import-file').files;
+  $('import-file').value = '';
+  if (!file) return;
+  try {
+    const data = JSON.parse(await file.text());
+    if (data.app !== 'ritmo') throw new Error('outro arquivo');
+    const before = logs.length;
+    logs = mergeLogs(logs, data.items);
+    saveLogs();
+    openLog(view.y, view.m);
+    $('backup-msg').textContent = `Cópia restaurada: ${countText(logs.length - before)} a mais no registro.`;
+  } catch {
+    $('backup-msg').textContent = 'Esse arquivo não é uma cópia do Ritmo.';
+  }
+};
 
 /* ---------- Editor ---------- */
 let draft;
@@ -154,7 +255,7 @@ $('del').onclick = () => {
 
 /* ---------- Som ----------
    A sessão "ambient" pede ao iOS para misturar os avisos com a música de outro app.
-   Em troca, o iOS silencia esse tipo de som com a tela bloqueada ou no modo silencioso. */
+   Em troca, o iOS silencia esse som com a tela bloqueada ou no modo silencioso. */
 const NAMES = ['correr', 'caminhar', 'tiro', 'aquecer', 'desaquecer', 'fim', 'contagem'];
 const files = Object.fromEntries(NAMES.map((n) => [n, fetch(`audio/${n}.mp3`).then((r) => {
   if (!r.ok) throw new Error(`audio ${n}: ${r.status}`);
@@ -162,30 +263,43 @@ const files = Object.fromEntries(NAMES.map((n) => [n, fetch(`audio/${n}.mp3`).th
 })]));
 Object.values(files).forEach((p) => p.catch(() => {}));
 let ctx;
-let buffers = {};
-let playing = new Set();
+let meter;
+let needTap = false; // o iOS cortou o som e só um toque religa
+const buffers = {};
+const playing = new Set();
 
 /** Precisa ser chamada dentro de um toque para o iOS liberar o som. */
 async function unlockAudio() {
   try { if (navigator.audioSession) navigator.audioSession.type = 'ambient'; } catch { /* navegador sem suporte */ }
-  if (!ctx || ctx.state === 'closed') {
-    ctx = new (window.AudioContext || window.webkitAudioContext)();
-    buffers = {};
+  // Depois de sair da tela, o contexto antigo pode dizer que toca e ficar mudo: cria outro.
+  if (ctx && (needTap || ctx.state !== 'running')) {
+    ctx.close().catch(() => {});
+    ctx = null;
+    playing.clear();
   }
-  const resumed = ctx.state === 'running' ? null : ctx.resume();
+  needTap = false;
+  if (!ctx) {
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    meter = ctx.createAnalyser();
+    meter.fftSize = 2048;
+    meter.connect(ctx.destination);
+  }
+  const mine = ctx;
+  const resumed = mine.state === 'running' ? null : mine.resume();
+  resumed?.catch(() => {});
   await Promise.all(NAMES.map(async (n) => {
-    buffers[n] ??= await ctx.decodeAudioData((await files[n]).slice(0));
+    buffers[n] ??= await mine.decodeAudioData((await files[n]).slice(0));
   }));
   // No iOS, resume() pode nunca responder; não deixa o treino esperando.
   await Promise.race([resumed, new Promise((r) => setTimeout(r, 800))]);
-  return ctx.state === 'running';
+  return mine.state === 'running';
 }
 
 function playCue(name, delay = 0) {
   if (!ctx || !buffers[name]) return;
   const src = ctx.createBufferSource();
   src.buffer = buffers[name];
-  src.connect(ctx.destination);
+  src.connect(meter);
   src.onended = () => playing.delete(src);
   src.start(ctx.currentTime + Math.max(0, delay));
   playing.add(src);
@@ -196,14 +310,51 @@ function silence() {
   playing.clear();
 }
 
-$('test').onclick = async () => {
-  $('test-msg').textContent = '';
+/* ---------- Teste de som ---------- */
+let testing = false;
+let report = '';
+
+async function testSound() {
+  if (testing) return;
+  testing = true;
+  const msg = $('test-msg');
+  msg.textContent = 'Tocando o aviso duas vezes…';
+  const session = navigator.audioSession;
+  const log = {};
   let ok = false;
-  try { ok = await unlockAudio(); } catch { /* mensagem abaixo */ }
-  if (ok) playCue('correr');
-  $('test-msg').textContent = ok
-    ? 'Aviso tocado. Se não ouviu, confira o volume e o modo silencioso.'
-    : 'O som não foi liberado. Feche o app por completo, abra de novo e repita o teste.';
+  let peak = 0;
+  try { ok = await unlockAudio(); } catch (e) { log.erro = String(e.message || e); }
+  log.sessao = session ? session.type : 'sem suporte';
+  log.contexto = ctx?.state ?? 'nenhum';
+  if (ok) {
+    const from = ctx.currentTime;
+    playCue('correr');
+    playCue('correr', 1.6);
+    const data = new Float32Array(meter.fftSize);
+    for (let i = 0; i < 56; i++) {
+      await new Promise((r) => setTimeout(r, 50));
+      meter.getFloatTimeDomainData(data);
+      for (const v of data) peak = Math.max(peak, Math.abs(v));
+    }
+    log.relogio = (ctx.currentTime - from).toFixed(1);
+    log.contextoFim = ctx.state;
+    log.estadoSessao = session?.state ?? '-';
+  }
+  log.nivel = peak.toFixed(2);
+  report = `Ritmo v4 | ${Object.entries(log).map(([k, v]) => `${k}: ${v}`).join(' | ')} | instalado: ${standalone} | ${navigator.userAgent}`;
+  $('diag').textContent = report;
+  $('diag-box').hidden = false;
+  if (!ok || peak < 0.05) {
+    needTap = true;
+    msg.textContent = 'O navegador bloqueou o som. Feche o app por completo, abra de novo e repita o teste. Se continuar, me envie o diagnóstico abaixo.';
+  } else {
+    msg.textContent = 'O app tocou o aviso. Se você não ouviu, confira o volume, tire o iPhone do modo silencioso e teste de novo.';
+  }
+  testing = false;
+}
+$('test').onclick = testSound;
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText(report); $('copy').textContent = 'Copiado'; } catch { $('copy').textContent = 'Selecione o texto e copie'; }
 };
 
 /* ---------- Tela acesa ---------- */
@@ -229,13 +380,25 @@ let timer;
 let relock;
 
 const position = () => (run.paused ? run.at : (Date.now() - run.anchor) / 1000);
-const persist = () => save('andamento', { w: run.w, anchor: run.anchor, paused: run.paused, at: run.at });
+const persist = () => save('andamento', {
+  w: run.w, anchor: run.anchor, paused: run.paused, at: run.at, startedAt: run.startedAt, done: run.done, mark: run.mark,
+});
 
-function pendingSession() {
+/** Soma o tempo realmente feito desde a última marca; blocos pulados não entram. */
+function account(pos) {
+  addSpan(run.phases, run.mark, pos, run.done);
+  run.mark = Math.max(run.mark, pos);
+}
+
+function savedSession() {
   const s = load('andamento', null);
   if (!s) return null;
   const pos = s.paused ? s.at : (Date.now() - s.anchor) / 1000;
-  return pos < totalOf(buildPhases(s.w)) ? s : null;
+  s.ended = pos >= totalOf(buildPhases(s.w));
+  s.done ??= {};
+  s.mark ??= pos;
+  s.startedAt ??= s.anchor;
+  return s;
 }
 
 async function start(w, saved) {
@@ -243,7 +406,8 @@ async function start(w, saved) {
   run = {
     w: structuredClone(w), phases, cues: buildCues(phases), total: totalOf(phases),
     anchor: Date.now() + LEAD * 1000, paused: false, at: -LEAD, nextCue: 0, shown: null,
-    ...(saved && { anchor: saved.anchor, paused: saved.paused, at: saved.at }),
+    startedAt: Date.now(), done: {}, mark: 0,
+    ...(saved && { anchor: saved.anchor, paused: saved.paused, at: saved.at, startedAt: saved.startedAt, done: saved.done, mark: saved.mark }),
   };
   const mine = run;
   strip($('pl-strip'), phases);
@@ -273,6 +437,8 @@ async function start(w, saved) {
 
 function seek(pos) {
   silence();
+  account(position());
+  run.mark = Math.max(0, pos);
   run.at = pos;
   run.anchor = Date.now() - pos * 1000;
   run.nextCue = run.cues.findIndex((c) => c.t >= pos - 0.05);
@@ -290,6 +456,7 @@ function tick() {
       if (c.t > pos - 1) playCue(c.name, c.t - pos);
     }
   }
+  if (!run.paused) account(pos);
   if (pos >= run.total) finish();
   else draw();
 }
@@ -317,22 +484,42 @@ function draw() {
   $('left').textContent = `Faltam ${fmt(Math.ceil(run.total - Math.max(0, pos)))}`;
   $('head').style.width = `${Math.max(0, pos / run.total) * 100}%`;
   $('pause').textContent = run.paused ? 'Continuar' : 'Pausar';
-  $('warn').textContent = ctx && ctx.state !== 'running' && !run.paused ? 'Som interrompido. Toque na tela para religar.'
+  $('warn').textContent = soundOff() ? 'Som interrompido. Toque na tela para religar.'
     : wakeFailed ? 'A tela pode apagar sozinha. Desative o Bloqueio Automático nos Ajustes.' : '';
 }
+
+function soundOff() {
+  if (!ctx || run.paused) return false;
+  return needTap || ctx.state !== 'running';
+}
+
+// O iOS só religa o som no fim de um toque (touchend ou click), não no começo.
+function reviveSound() {
+  if (!run || !soundOff()) return;
+  unlockAudio().catch(() => false).then(() => { if (run && !run.paused) seek(position()); });
+}
+$('player').addEventListener('touchend', reviveSound);
+$('player').addEventListener('click', reviveSound);
 
 function finish() {
   clearInterval(timer);
   letSleep();
   localStorage.removeItem('andamento');
   const total = run.total;
+  const item = record({ ...run, completed: true });
   run = null;
   const player = $('player');
   player.classList.remove('locked', 'flash');
   $('phase').textContent = 'Concluído';
   $('clock').textContent = fmt(total);
   $('clock').classList.toggle('long', fmt(total).length > 4);
-  $('next').textContent = 'Bom treino!';
+  if (item) {
+    const d = new Date(item.start);
+    const n = monthSummary(logs, d.getFullYear(), d.getMonth()).count;
+    $('next').textContent = `Registrado: ${countText(n)} em ${d.toLocaleDateString('pt-BR', { month: 'long' })}`;
+  } else {
+    $('next').textContent = 'Menos de 1 minuto: não entra no registro';
+  }
   $('warn').textContent = $('left').textContent = '';
   $('head').style.width = '100%';
   $('pause').textContent = 'Voltar aos treinos';
@@ -340,6 +527,10 @@ function finish() {
 }
 
 function leave() {
+  if (run) {
+    if (!run.paused) account(position());
+    record({ ...run, completed: false });
+  }
   clearInterval(timer);
   clearTimeout(relock);
   silence();
@@ -373,8 +564,6 @@ function cancelHold() {
   unlock.classList.remove('holding');
 }
 $('player').addEventListener('pointerdown', (e) => {
-  // Qualquer toque religa o som se o iOS o interrompeu (ligação, Siri etc.).
-  if (run && !run.paused && ctx?.state !== 'running') unlockAudio().catch(() => {});
   if (run) keepAwake();
   fingers.add(e.pointerId);
   if (!$('player').classList.contains('locked')) { armRelock(); return; }
@@ -398,7 +587,8 @@ $('pause').onclick = () => {
   if (run.paused) {
     run.paused = false;
     seek(run.at);
-    unlockAudio().catch(() => {});
+    const at = run;
+    unlockAudio().catch(() => false).then(() => { if (run === at && !run.paused) seek(position()); });
     keepAwake();
     setLocked(true);
   } else {
@@ -425,6 +615,7 @@ $('stop').onclick = () => {
 };
 
 document.addEventListener('visibilitychange', () => {
+  if (ctx) needTap = true;
   if (document.hidden || !run) return;
   cancelHold();
   fingers.clear();
@@ -436,10 +627,20 @@ document.addEventListener('visibilitychange', () => {
   tick();
 });
 
-$('resume-yes').onclick = () => { const s = pendingSession(); if (s) start(s.w, s); else renderHome(); };
+$('resume-yes').onclick = () => {
+  const s = savedSession();
+  if (!s) { renderHome(); return; }
+  if (!s.ended) { start(s.w, s); return; }
+  const phases = buildPhases(s.w);
+  addSpan(phases, s.mark, totalOf(phases), s.done);
+  record({ ...s, completed: true });
+  localStorage.removeItem('andamento');
+  renderHome();
+};
 $('resume-no').onclick = () => { localStorage.removeItem('andamento'); renderHome(); };
 
-$('install').hidden = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+$('install').hidden = standalone;
+$('safari').hidden = !/CriOS|FxiOS|EdgiOS/.test(navigator.userAgent);
 if ('serviceWorker' in navigator) {
   const sw = navigator.serviceWorker;
   const updating = !!sw.controller;

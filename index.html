@@ -18,21 +18,31 @@
 <main id="home">
   <header><h1>Ritmo</h1><button id="new" class="btn">Novo treino</button></header>
   <section id="resume" class="note" hidden>
-    <p>Você tem um treino em andamento.</p>
+    <p id="resume-text"></p>
     <div class="row"><button id="resume-yes" class="btn dark">Continuar</button><button id="resume-no" class="btn">Descartar</button></div>
   </section>
-  <ul id="list"></ul>
+  <section id="safari" class="alert" hidden>
+    <h2>Abra no Safari</h2>
+    <p>No iPhone, os avisos sonoros podem não tocar neste navegador. Copie o endereço desta página e abra no Safari.</p>
+  </section>
+  <section class="month">
+    <div><h2 id="month-name"></h2><p id="month-count"></p></div>
+    <button id="open-log" class="btn">Ver registro</button>
+  </section>
+  <ul id="list" class="cards"></ul>
   <section class="note">
     <h2>Antes de sair</h2>
-    <p>Tire o iPhone do modo silencioso, senão os avisos ficam mudos. Dê play no Spotify e toque em testar: a música deve continuar por baixo do aviso.</p>
+    <p>Tire o iPhone do modo silencioso, senão os avisos ficam mudos. Dê play no Spotify, volte para cá e toque em testar: a música deve continuar por baixo do aviso.</p>
     <button id="test" class="btn">Testar aviso</button>
     <p id="test-msg" role="status"></p>
+    <details id="diag-box" hidden><summary>Diagnóstico do som</summary><p id="diag"></p><button id="copy" class="btn">Copiar diagnóstico</button></details>
   </section>
   <section id="install" class="note" hidden>
     <h2>Instalar no celular</h2>
-    <p>No iPhone, no Chrome ou no Safari, toque em Compartilhar e em “Adicionar à Tela de Início”. No Android, abra o menu do Chrome e toque em “Instalar app”.</p>
+    <p>No iPhone, abra no Safari, toque em Compartilhar e em “Adicionar à Tela de Início”. No Android, abra o menu do Chrome e toque em “Instalar app”.</p>
+    <p>Instale antes de começar a registrar: o app instalado guarda os dados separado do navegador, e o Safari pode apagar os dados de um site que você fica dias sem abrir.</p>
   </section>
-  <p id="version">Versão 3</p>
+  <p id="version">Versão 4</p>
 </main>
 
 <main id="editor" hidden>
@@ -52,6 +62,22 @@
     <button class="btn go">Salvar treino</button>
     <button type="button" id="del" class="btn quiet">Excluir treino</button>
   </form>
+</main>
+
+<main id="log" hidden>
+  <header><h1>Registro</h1><button id="log-back" class="btn">Voltar</button></header>
+  <div class="monthnav"><button id="log-prev" class="btn" aria-label="Mês anterior">‹</button><h2 id="log-month" aria-live="polite"></h2><button id="log-next" class="btn" aria-label="Próximo mês">›</button></div>
+  <p id="log-count"></p>
+  <p id="log-time"></p>
+  <div id="log-days"></div>
+  <ul id="log-list" class="cards"></ul>
+  <section class="note">
+    <h2>Cópia de segurança</h2>
+    <p>O registro fica só neste celular. Salve uma cópia de vez em quando para não perder se trocar de aparelho.</p>
+    <div class="row"><button id="export" class="btn">Salvar cópia</button><button id="import" class="btn">Restaurar cópia</button></div>
+    <input id="import-file" type="file" accept="application/json,.json" hidden>
+    <p id="backup-msg" role="status"></p>
+  </section>
 </main>
 
 <main id="player" hidden>

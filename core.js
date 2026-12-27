@@ -54,3 +54,42 @@ export function fmt(sec) {
   const ss = String(s % 60).padStart(2, '0');
   return h ? `${h}:${String(mm).padStart(2, '0')}:${ss}` : `${mm}:${ss}`;
 }
+
+/** Soma em `into` os segundos de cada tipo entre as posições `from` e `to`. */
+export function addSpan(phases, from, to, into) {
+  for (const p of phases) {
+    const sec = Math.min(to, p.end) - Math.max(from, p.start);
+    if (sec > 0) into[p.type] = (into[p.type] || 0) + sec;
+  }
+  return into;
+}
+
+/** Resumo de um mês no fuso do aparelho. `month` vai de 0 a 11. */
+export function monthSummary(items, year, month) {
+  const from = +new Date(year, month, 1);
+  const to = +new Date(year, month + 1, 1);
+  const list = items.filter((i) => i.start >= from && i.start < to).sort((a, b) => b.start - a.start);
+  const days = {};
+  let total = 0;
+  let running = 0;
+  for (const i of list) {
+    const d = new Date(i.start).getDate();
+    days[d] = (days[d] || 0) + 1;
+    for (const [type, sec] of Object.entries(i.done)) {
+      total += sec;
+      if (type === 'correr' || type === 'tiro') running += sec;
+    }
+  }
+  return { count: list.length, total, running, days, items: list };
+}
+
+const validLog = (i) => i && typeof i.id === 'string' && Number.isFinite(i.start) && typeof i.name === 'string'
+  && i.done && typeof i.done === 'object' && Object.entries(i.done).every(([k, v]) => k in TYPES && Number.isFinite(v) && v >= 0);
+
+/** Junta uma cópia ao registro atual, sem repetir treinos. */
+export function mergeLogs(current, incoming) {
+  if (!Array.isArray(incoming)) throw new Error('registro inválido');
+  const ids = new Set(current.map((i) => i.id));
+  const fresh = incoming.filter((i) => validLog(i) && !ids.has(i.id) && ids.add(i.id));
+  return [...current, ...fresh.map(({ id, start, name, done, completed }) => ({ id, start, name: name.slice(0, 40), done, completed: completed === true }))];
+}

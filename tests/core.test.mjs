@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildPhases, buildCues, totalOf, phaseAt, fmt } from '../core.js';
+import { buildPhases, buildCues, totalOf, phaseAt, fmt, addSpan, monthSummary, mergeLogs } from '../core.js';
 
 const w = { warmup: 60, cooldown: 30, repeats: 2, blocks: [{ type: 'correr', dur: 120 }, { type: 'caminhar', dur: 60 }, { type: 'tiro', dur: 180 }] };
 
@@ -41,4 +41,27 @@ test('troca de etapa exatamente no limite', () => {
 test('formata tempo', () => {
   assert.equal(fmt(65), '1:05');
   assert.equal(fmt(3661), '1:01:01');
+});
+
+test('soma só o tempo feito, por tipo', () => {
+  const p = buildPhases(w);
+  assert.deepEqual(addSpan(p, 0, 810, {}), { aquecer: 60, correr: 240, caminhar: 120, tiro: 360, desaquecer: 30 });
+  assert.deepEqual(addSpan(p, 170, 200, {}), { correr: 10, caminhar: 20 });
+  assert.deepEqual(addSpan(p, 100, 100, {}), {});
+});
+
+const log = (id, y, m, d, h, done) => ({ id, start: +new Date(y, m, d, h), name: 'x', done, completed: true });
+
+test('resume o mês sem misturar com os vizinhos', () => {
+  const items = [log('a', 2026, 10, 30, 23, { correr: 60 }), log('b', 2026, 11, 1, 0, { correr: 100, caminhar: 50 }), log('c', 2026, 11, 31, 23, { tiro: 30 }), log('d', 2026, 11, 31, 7, { aquecer: 5 }), log('e', 2027, 0, 1, 0, { correr: 1 })];
+  const s = monthSummary(items, 2026, 11);
+  assert.deepEqual([s.count, s.total, s.running, s.days], [3, 185, 130, { 1: 1, 31: 2 }]);
+  assert.deepEqual(s.items.map((i) => i.id), ['c', 'd', 'b']);
+});
+
+test('restaurar cópia não duplica nem aceita lixo', () => {
+  const a = log('a', 2026, 11, 1, 8, { correr: 60 });
+  const b = log('b', 2026, 11, 2, 8, { correr: 60 });
+  assert.deepEqual(mergeLogs([a], [a, b, b, null, { id: 'z' }, { ...a, id: 'q', done: { correr: 'x' } }]).map((i) => i.id), ['a', 'b']);
+  assert.throws(() => mergeLogs([], undefined));
 });

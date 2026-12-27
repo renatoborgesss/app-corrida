@@ -11,7 +11,7 @@ body { font: 500 20px/1.35 Barlow, 'Arial Narrow', sans-serif; color: var(--ink)
 button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; touch-action: manipulation; }
 :focus-visible { outline: 3px solid #1769c2; outline-offset: 2px; }
-#home, #editor {
+#home, #editor, #log {
   min-height: 100dvh; background: var(--ground);
   padding: calc(16px + env(safe-area-inset-top)) max(16px, calc(50vw - 260px)) calc(32px + env(safe-area-inset-bottom));
 }
@@ -23,11 +23,11 @@ h2 { font-size: 24px; line-height: 1.2; font-weight: 700; }
 .btn.go { width: 100%; min-height: 60px; font-size: 24px; }
 .btn.quiet { border-color: transparent; width: 100%; margin-top: 8px; color: #a32912; }
 .row { display: flex; gap: 10px; }
-#list { list-style: none; padding: 0; display: grid; gap: 14px; }
-#list li { background: var(--sheet); border-radius: 8px; padding: 16px; }
-#list .head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
-#list .head b { font-size: 26px; line-height: 1.15; overflow-wrap: anywhere; min-width: 0; }
-#list .head span { font-size: 26px; font-variant-numeric: tabular-nums; }
+ul.cards { list-style: none; padding: 0; display: grid; gap: 14px; }
+ul.cards li { background: var(--sheet); border-radius: 8px; padding: 16px; }
+ul.cards .head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+ul.cards .head b { font-size: 26px; line-height: 1.15; overflow-wrap: anywhere; min-width: 0; }
+ul.cards .head span { font-size: 26px; font-variant-numeric: tabular-nums; }
 #list .sum { color: var(--soft); margin: 8px 0 14px; }
 #list .row .btn:first-child { flex: 1; }
 .strip { display: flex; height: 18px; border-radius: 4px; overflow: hidden; margin-top: 10px; position: relative; }
@@ -38,6 +38,24 @@ h2 { font-size: 24px; line-height: 1.2; font-weight: 700; }
 .strip span { background: var(--c); }
 .note { margin-top: 26px; }
 .note p { color: var(--soft); margin: 6px 0 12px; max-width: 34em; }
+#test-msg:not(:empty) { color: var(--ink); font-weight: 700; }
+#diag { overflow-wrap: anywhere; font-size: 16px; user-select: text; -webkit-user-select: text; }
+summary { min-height: 44px; line-height: 44px; font-weight: 700; }
+.alert { background: var(--tiro); border-radius: 8px; padding: 14px 16px; margin-bottom: 20px; }
+.month { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 20px; }
+.month h2 { font-size: 20px; color: var(--soft); }
+#month-count { font-size: 32px; line-height: 1.1; font-weight: 700; }
+.monthnav { display: flex; justify-content: space-between; align-items: center; }
+.monthnav .btn { width: 52px; padding: 0; font-size: 28px; line-height: 1; }
+.btn:disabled { opacity: .3; }
+#log-count { font-size: 60px; line-height: 1; font-weight: 700; margin-top: 18px; }
+#log-time { color: var(--soft); font-size: 22px; }
+#log-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin: 18px 0 24px; text-align: center; font-variant-numeric: tabular-nums; }
+#log-days b { color: var(--soft); font-size: 17px; }
+#log-days span { min-height: 42px; line-height: 42px; border-radius: 6px; color: var(--soft); }
+#log-days .on { background: var(--correr); color: var(--ink); font-weight: 700; }
+.foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 6px; color: var(--soft); }
+.foot .btn { color: var(--ink); flex: none; }
 #version { margin-top: 26px; color: var(--soft); font-size: 17px; }
 #resume { margin: 0 0 20px; padding: 16px; background: var(--correr); border-radius: 8px; }
 #resume p { color: var(--ink); font-weight: 700; margin-top: 0; }
