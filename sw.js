@@ -1,7 +1,7 @@
 // Troque a versão aqui e no rodapé do index.html sempre que publicar arquivos novos.
-const CACHE = 'ritmo-v4';
+const CACHE = 'ritmo-v5';
 const FILES = [
-  './', 'index.html', 'app.css', 'app.js', 'core.js', 'manifest.webmanifest',
+  './', 'index.html', 'app.css', 'app.js', 'core.js', 'cloud.js', 'firebase.js', 'manifest.webmanifest',
   'fonts/barlow-condensed-latin-500-normal.woff2',
   'fonts/barlow-condensed-latin-700-normal.woff2',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
@@ -25,6 +25,6 @@ self.addEventListener('activate', (e) => {
 });
 
 self.addEventListener('fetch', (e) => {
-  if (e.request.method !== 'GET') return;
+  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith(caches.match(e.request, { ignoreSearch: true }).then((hit) => hit || fetch(e.request)));
 });

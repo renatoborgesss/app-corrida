@@ -16,7 +16,13 @@ PWA para montar treinos de corrida, caminhada e tiro, com avisos por voz e bipe 
 
 ## Registro de treinos
 
-Fica em `localStorage`, na chave `registros`, só no aparelho: `{ v: 1, items: [{ id, start, name, done, completed }] }`. `done` traz os segundos feitos por tipo de bloco. Treinos com menos de 1 minuto não entram.
+Fica primeiro em `localStorage`, na chave `registros`. Quem entra com Google também guarda em `users/{uid}/runs/{id}` no Firestore. Formato: `{ v: 1, items: [{ id, start, name, done, completed }] }`. `done` traz os segundos feitos por tipo de bloco. Treinos com menos de 1 minuto não entram.
+
+## Conta (Firebase)
+
+- Projeto `app-corrida-52117`, plano Spark (sem cobrança), banco em São Paulo.
+- `cloud.js` tem a configuração web, que é pública por natureza. A proteção está em `firestore.rules`; mudou o arquivo, publique as regras no console.
+- `firebase.js` é o SDK empacotado, para funcionar sem CDN: `npx esbuild tools/firebase-entry.js --bundle --minify --format=esm --target=safari16 --legal-comments=eof --outfile=firebase.js`, com `firebase@13.5.1` instalado.
 
 ## Créditos
 

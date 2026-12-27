@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildPhases, buildCues, totalOf, phaseAt, fmt, addSpan, monthSummary, mergeLogs } from '../core.js';
+import { buildPhases, buildCues, totalOf, phaseAt, fmt, addSpan, monthSummary, mergeLogs, applyRemote } from '../core.js';
 
 const w = { warmup: 60, cooldown: 30, repeats: 2, blocks: [{ type: 'correr', dur: 120 }, { type: 'caminhar', dur: 60 }, { type: 'tiro', dur: 180 }] };
 
@@ -64,4 +64,11 @@ test('restaurar cópia não duplica nem aceita lixo', () => {
   const b = log('b', 2026, 11, 2, 8, { correr: 60 });
   assert.deepEqual(mergeLogs([a], [a, b, b, null, { id: 'z' }, { ...a, id: 'q', done: { correr: 'x' } }]).map((i) => i.id), ['a', 'b']);
   assert.throws(() => mergeLogs([], undefined));
+});
+
+test('junta aparelho e conta', () => {
+  const it = (id, up) => ({ ...log(id, 2026, 11, 1, 8, { correr: 60 }), ...(up && { up }) });
+  const bare = (id) => it(id);
+  const out = applyRemote([it('novo'), it('ok', 'u'), it('apagado-la', 'u'), it('outra-conta', 'z'), it('importado')], [bare('ok'), bare('de-la'), bare('importado')], 'u');
+  assert.deepEqual(out.map((i) => [i.id, i.up]), [['novo', undefined], ['ok', 'u'], ['outra-conta', 'z'], ['importado', 'u'], ['de-la', 'u']]);
 });

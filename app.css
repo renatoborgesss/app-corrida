@@ -56,6 +56,20 @@ summary { min-height: 44px; line-height: 44px; font-weight: 700; }
 #log-days .on { background: var(--correr); color: var(--ink); font-weight: 700; }
 .foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 6px; color: var(--soft); }
 .foot .btn { color: var(--ink); flex: none; }
+#month-where { color: var(--soft); font-size: 18px; }
+.account { background: var(--sheet); border-radius: 8px; padding: 14px 16px; margin-bottom: 20px; }
+.account .btn { margin-top: 10px; }
+#acc-text { overflow-wrap: anywhere; }
+#acc-msg:not(:empty) { margin-top: 10px; font-weight: 700; }
+#mini {
+  position: fixed; z-index: 2; left: max(12px, calc(50vw - 264px)); right: max(12px, calc(50vw - 264px)); bottom: calc(12px + env(safe-area-inset-bottom));
+  display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 76px; padding: 8px 18px;
+  border: 0; border-left: 14px solid var(--c); border-radius: 8px; background: var(--ink); color: #fff; text-align: left;
+}
+#mini b { display: block; font-size: 26px; line-height: 1.1; }
+#mini small { font-size: 19px; color: #c6d2d7; }
+#mini-clock { font-size: 46px; line-height: 1; font-weight: 700; color: var(--c); font-variant-numeric: tabular-nums; }
+body.running #home, body.running #editor, body.running #log { padding-bottom: calc(116px + env(safe-area-inset-bottom)); }
 #version { margin-top: 26px; color: var(--soft); font-size: 17px; }
 #resume { margin: 0 0 20px; padding: 16px; background: var(--correr); border-radius: 8px; }
 #resume p { color: var(--ink); font-weight: 700; margin-top: 0; }

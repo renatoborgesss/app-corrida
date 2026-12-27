@@ -26,7 +26,7 @@
     <p>No iPhone, os avisos sonoros podem não tocar neste navegador. Copie o endereço desta página e abra no Safari.</p>
   </section>
   <section class="month">
-    <div><h2 id="month-name"></h2><p id="month-count"></p></div>
+    <div><h2 id="month-name"></h2><p id="month-count"></p><p id="month-where"></p></div>
     <button id="open-log" class="btn">Ver registro</button>
   </section>
   <ul id="list" class="cards"></ul>
@@ -42,7 +42,7 @@
     <p>No iPhone, abra no Safari, toque em Compartilhar e em “Adicionar à Tela de Início”. No Android, abra o menu do Chrome e toque em “Instalar app”.</p>
     <p>Instale antes de começar a registrar: o app instalado guarda os dados separado do navegador, e o Safari pode apagar os dados de um site que você fica dias sem abrir.</p>
   </section>
-  <p id="version">Versão 4</p>
+  <p id="version">Versão 5</p>
 </main>
 
 <main id="editor" hidden>
@@ -66,6 +66,12 @@
 
 <main id="log" hidden>
   <header><h1>Registro</h1><button id="log-back" class="btn">Voltar</button></header>
+  <section class="account">
+    <p id="acc-text"></p>
+    <button id="acc-in" class="btn dark" hidden>Entrar com Google</button>
+    <button id="acc-out" class="btn" hidden>Sair</button>
+    <p id="acc-msg" role="status"></p>
+  </section>
   <div class="monthnav"><button id="log-prev" class="btn" aria-label="Mês anterior">‹</button><h2 id="log-month" aria-live="polite"></h2><button id="log-next" class="btn" aria-label="Próximo mês">›</button></div>
   <p id="log-count"></p>
   <p id="log-time"></p>
@@ -73,12 +79,14 @@
   <ul id="log-list" class="cards"></ul>
   <section class="note">
     <h2>Cópia de segurança</h2>
-    <p>O registro fica só neste celular. Salve uma cópia de vez em quando para não perder se trocar de aparelho.</p>
+    <p>Sem entrar na conta, o registro fica só neste aparelho. Salve uma cópia de vez em quando para não perder.</p>
     <div class="row"><button id="export" class="btn">Salvar cópia</button><button id="import" class="btn">Restaurar cópia</button></div>
     <input id="import-file" type="file" accept="application/json,.json" hidden>
     <p id="backup-msg" role="status"></p>
   </section>
 </main>
+
+<button id="mini" hidden><span><b id="mini-phase"></b><small id="mini-next">Voltar ao timer</small></span><span id="mini-clock"></span></button>
 
 <main id="player" hidden>
   <div id="flash"></div>
@@ -93,7 +101,7 @@
   <div id="controls">
     <div class="row"><button id="prev">Voltar bloco</button><button id="skip">Pular bloco</button></div>
     <button id="pause" class="big">Pausar</button>
-    <div class="row"><button id="stop">Encerrar</button><button id="lock">Travar tela</button></div>
+    <div class="row"><button id="stop">Encerrar</button><button id="browse">Ver treinos</button><button id="lock">Travar tela</button></div>
   </div>
   <div id="locked"><button id="unlock"><span>Segure 2 segundos para destravar</span></button></div>
 </main>

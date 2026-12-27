@@ -1,4 +1,5 @@
-import { LEAD, TYPES, buildPhases, buildCues, totalOf, phaseAt, fmt, addSpan, monthSummary, mergeLogs } from './core.js';
+import { LEAD, TYPES, buildPhases, buildCues, totalOf, phaseAt, fmt, addSpan, monthSummary, mergeLogs, applyRemote } from './core.js';
+import { connect } from './cloud.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => {
@@ -42,6 +43,7 @@ function summary(w) {
 function show(id) {
   for (const s of ['home', 'editor', 'log', 'player']) $(s).hidden = s !== id;
   scrollTo(0, 0);
+  showMini();
 }
 
 function renderHome() {
@@ -54,20 +56,26 @@ function renderHome() {
       bar,
       el('p', { className: 'sum', textContent: summary(w) }),
       el('div', { className: 'row' },
-        el('button', { className: 'btn dark', textContent: 'Começar', onclick: () => start(w) }),
+        el('button', { className: 'btn dark', textContent: 'Começar', onclick: (e) => begin(w, e.target) }),
         el('button', { className: 'btn', textContent: 'Editar', onclick: () => openEditor(w) })));
   }));
-  const s = savedSession();
+  const s = run ? null : savedSession();
   $('resume').hidden = !s;
   if (s) {
     $('resume-text').textContent = s.ended ? `O treino “${s.w.name}” terminou com o app fechado. Registrar mesmo assim?` : 'Você tem um treino em andamento.';
     $('resume-yes').textContent = s.ended ? 'Registrar' : 'Continuar';
   }
-  const now = new Date();
-  const m = monthSummary(logs, now.getFullYear(), now.getMonth());
-  $('month-name').textContent = monthName(now.getFullYear(), now.getMonth());
-  $('month-count').textContent = countText(m.count);
+  renderMonth();
   show('home');
+}
+
+function renderMonth() {
+  const now = new Date();
+  $('month-name').textContent = monthName(now.getFullYear(), now.getMonth());
+  $('month-count').textContent = countText(monthSummary(logs, now.getFullYear(), now.getMonth()).count);
+  const waiting = logs.some((i) => !i.up);
+  $('month-where').textContent = !account ? 'Salvo só neste aparelho'
+    : waiting || removed.length ? 'Falta enviar para a sua conta' : 'Salvo na sua conta';
 }
 
 /* ---------- Registro ----------
@@ -81,6 +89,8 @@ const monthName = (y, m) => cap(new Date(y, m, 1).toLocaleDateString('pt-BR', { 
 const countText = (n) => `${n} ${n === 1 ? 'treino' : 'treinos'}`;
 const sum = (done) => Object.values(done).reduce((a, b) => a + b, 0);
 const saveLogs = () => save('registros', { v: 1, items: logs });
+let account = load('conta', null); // { uid, email } de quem entrou
+let removed = load('apagados', []); // [{ id, uid }] ainda não apagados na conta
 
 /** Devolve o item gravado, ou null se foi curto demais. */
 function record({ w, startedAt, done, completed }) {
@@ -92,11 +102,18 @@ function record({ w, startedAt, done, completed }) {
   logs.push(item);
   saveLogs();
   navigator.storage?.persist?.().catch(() => {});
+  sync();
   return item;
 }
 
 function openLog(y, m) {
+  renderLog(y, m);
+  show('log');
+}
+
+function renderLog(y, m) {
   view = { y, m };
+  renderAccount();
   const s = monthSummary(logs, y, m);
   const now = new Date();
   $('log-month').textContent = monthName(y, m);
@@ -115,25 +132,27 @@ function openLog(y, m) {
     const del = el('button', { className: 'btn', textContent: 'Apagar' });
     del.onclick = () => {
       if (del.textContent === 'Apagar') { del.textContent = 'Apagar mesmo?'; return; }
+      const gone = logs.find((x) => x.id === it.id);
+      if (gone?.up) { removed.push({ id: it.id, uid: gone.up }); save('apagados', removed); }
       logs = logs.filter((x) => x.id !== it.id);
       saveLogs();
-      openLog(y, m);
+      renderLog(y, m);
+      sync();
     };
     const when = new Date(it.start).toLocaleString('pt-BR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
     return el('li', {},
       el('div', { className: 'head' }, el('b', { textContent: it.name }), el('span', { textContent: fmt(sum(it.done)) })),
       el('div', { className: 'foot' }, el('p', { textContent: it.completed ? when : `${when}, encerrado antes do fim` }), del));
   }));
-  show('log');
 }
 const shift = (d) => { const t = new Date(view.y, view.m + d, 1); openLog(t.getFullYear(), t.getMonth()); };
 $('log-prev').onclick = () => shift(-1);
 $('log-next').onclick = () => shift(1);
 $('log-back').onclick = () => renderHome();
-$('open-log').onclick = () => { const n = new Date(); $('backup-msg').textContent = ''; openLog(n.getFullYear(), n.getMonth()); };
+$('open-log').onclick = () => { const n = new Date(); $('backup-msg').textContent = $('acc-msg').textContent = ''; reach().catch(() => {}); openLog(n.getFullYear(), n.getMonth()); };
 
 $('export').onclick = async () => {
-  const file = new File([JSON.stringify({ app: 'ritmo', v: 1, items: logs, workouts }, null, 1)], 'ritmo-registro.json', { type: 'application/json' });
+  const file = new File([JSON.stringify({ app: 'ritmo', v: 1, items: logs.map(({ up, ...i }) => i), workouts }, null, 1)], 'ritmo-registro.json', { type: 'application/json' });
   if (navigator.canShare?.({ files: [file] })) {
     await navigator.share({ files: [file] }).catch(() => {});
   } else {
@@ -153,12 +172,111 @@ $('import-file').onchange = async () => {
     const before = logs.length;
     logs = mergeLogs(logs, data.items);
     saveLogs();
-    openLog(view.y, view.m);
+    const back = new Set(logs.map((i) => i.id));
+    removed = removed.filter((i) => !back.has(i.id));
+    save('apagados', removed);
+    renderLog(view.y, view.m);
+    sync();
     $('backup-msg').textContent = `Cópia restaurada: ${countText(logs.length - before)} a mais no registro.`;
   } catch {
     $('backup-msg').textContent = 'Esse arquivo não é uma cópia do Ritmo.';
   }
 };
+
+/* ---------- Conta ----------
+   O aparelho é sempre a primeira cópia. A conta recebe depois, quando há internet. */
+let cloud = null;
+let cloudUser = null;
+let syncing = false;
+let syncAgain = false;
+
+function reach() {
+  return connect((user) => {
+    cloudUser = user;
+    account = user ? { uid: user.uid, email: user.email } : null;
+    save('conta', account);
+    refresh();
+    if (user) sync();
+  }).then((c) => {
+    cloud = c;
+    renderAccount();
+  }, (e) => {
+    $('acc-msg').textContent = 'Sem conexão com a conta agora. O registro continua salvo neste aparelho.';
+    renderAccount();
+    throw e;
+  });
+}
+
+function renderAccount() {
+  $('acc-text').textContent = account ? `Conta: ${account.email}` : 'Entre para guardar os treinos na sua conta e ver em outros aparelhos.';
+  $('acc-in').hidden = !!account;
+  $('acc-in').disabled = !cloud;
+  $('acc-out').hidden = !account;
+  $('acc-out').disabled = !cloud;
+}
+
+/** Atualiza só o que está na tela, sem mexer na rolagem. */
+function refresh() {
+  renderMonth();
+  if (!$('log').hidden) renderLog(view.y, view.m);
+}
+
+async function sync() {
+  if (!account) return;
+  if (syncing) { syncAgain = true; return; }
+  syncing = true;
+  try {
+    if (!cloud) await reach();
+    const uid = cloudUser?.uid;
+    if (!uid) return;
+    for (const r of removed.filter((i) => i.uid === uid)) {
+      await cloud.remove(uid, r.id);
+      removed = removed.filter((i) => i !== r);
+      save('apagados', removed);
+    }
+    const before = new Set(logs.map((i) => i.id));
+    const remote = await cloud.list(uid);
+    // O que foi apagado aqui durante a espera não volta.
+    const gone = new Set([...removed.map((i) => i.id), ...[...before].filter((id) => !logs.some((i) => i.id === id))]);
+    logs = applyRemote(logs, remote.filter((i) => !gone.has(i.id)), uid);
+    saveLogs();
+    for (const item of logs.filter((i) => !i.up)) {
+      await cloud.put(uid, item);
+      if (logs.some((i) => i.id === item.id)) logs = logs.map((i) => (i.id === item.id ? { ...i, up: uid } : i));
+      else { removed.push({ id: item.id, uid }); save('apagados', removed); syncAgain = true; }
+      saveLogs();
+    }
+    $('acc-msg').textContent = '';
+  } catch (e) {
+    console.warn('sync', e);
+    $('acc-msg').textContent = 'Não consegui falar com a conta agora. Tento de novo quando você voltar ao app com internet.';
+  } finally {
+    syncing = false;
+    refresh();
+    if (syncAgain) { syncAgain = false; sync(); }
+  }
+}
+
+$('acc-in').onclick = () => {
+  $('acc-msg').textContent = 'Conclua a entrada na janela do Google.';
+  const slow = setTimeout(() => {
+    if (!account) $('acc-msg').textContent = standalone
+      ? 'Se a janela do Google não voltar para cá, o iPhone bloqueou a entrada pelo app instalado. Abra o Ritmo no Safari e entre por lá.'
+      : 'Ainda esperando a janela do Google. Se ela não abriu, toque em entrar de novo.';
+  }, 30000);
+  cloud.signIn().then(() => { $('acc-msg').textContent = ''; }, (e) => {
+    console.warn('login', e);
+    $('acc-msg').textContent = {
+      'auth/popup-closed-by-user': 'A janela do Google foi fechada antes do fim.',
+      'auth/cancelled-popup-request': 'A janela do Google foi fechada antes do fim.',
+      'auth/popup-blocked': 'O navegador bloqueou a janela do Google. Permita janelas pop-up e tente de novo.',
+      'auth/network-request-failed': 'Sem internet. Tente de novo quando a conexão voltar.',
+    }[e.code] ?? `Não consegui entrar (${e.code ?? e.message}).`;
+  }).finally(() => clearTimeout(slow));
+};
+$('acc-out').onclick = () => cloud.signOut().catch(() => { $('acc-msg').textContent = 'Não consegui sair agora.'; });
+addEventListener('online', () => sync());
+document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
 
 /* ---------- Editor ---------- */
 let draft;
@@ -315,7 +433,7 @@ let testing = false;
 let report = '';
 
 async function testSound() {
-  if (testing) return;
+  if (testing || run) return;
   testing = true;
   const msg = $('test-msg');
   msg.textContent = 'Tocando o aviso duas vezes…';
@@ -341,7 +459,7 @@ async function testSound() {
     log.estadoSessao = session?.state ?? '-';
   }
   log.nivel = peak.toFixed(2);
-  report = `Ritmo v4 | ${Object.entries(log).map(([k, v]) => `${k}: ${v}`).join(' | ')} | instalado: ${standalone} | ${navigator.userAgent}`;
+  report = `Ritmo v5 | ${Object.entries(log).map(([k, v]) => `${k}: ${v}`).join(' | ')} | instalado: ${standalone} | ${navigator.userAgent}`;
   $('diag').textContent = report;
   $('diag-box').hidden = false;
   if (!ok || peak < 0.05) {
@@ -385,7 +503,7 @@ const persist = () => save('andamento', {
 });
 
 /** Soma o tempo realmente feito desde a última marca; blocos pulados não entram. */
-function account(pos) {
+function logTime(pos) {
   addSpan(run.phases, run.mark, pos, run.done);
   run.mark = Math.max(run.mark, pos);
 }
@@ -399,6 +517,16 @@ function savedSession() {
   s.mark ??= pos;
   s.startedAt ??= s.anchor;
   return s;
+}
+
+/** Começa um treino; se já houver um em andamento, pede confirmação no próprio botão. */
+function begin(w, button) {
+  if (run && button.textContent !== 'Encerrar o atual?') {
+    button.textContent = 'Encerrar o atual?';
+    return;
+  }
+  endRun();
+  start(w);
 }
 
 async function start(w, saved) {
@@ -437,7 +565,7 @@ async function start(w, saved) {
 
 function seek(pos) {
   silence();
-  account(position());
+  logTime(position());
   run.mark = Math.max(0, pos);
   run.at = pos;
   run.anchor = Date.now() - pos * 1000;
@@ -456,7 +584,7 @@ function tick() {
       if (c.t > pos - 1) playCue(c.name, c.t - pos);
     }
   }
-  if (!run.paused) account(pos);
+  if (!run.paused) logTime(pos);
   if (pos >= run.total) finish();
   else draw();
 }
@@ -484,6 +612,10 @@ function draw() {
   $('left').textContent = `Faltam ${fmt(Math.ceil(run.total - Math.max(0, pos)))}`;
   $('head').style.width = `${Math.max(0, pos / run.total) * 100}%`;
   $('pause').textContent = run.paused ? 'Continuar' : 'Pausar';
+  $('mini').dataset.phase = p?.type ?? 'aquecer';
+  $('mini-phase').textContent = $('phase').textContent;
+  $('mini-next').textContent = run.paused ? 'Pausado. Voltar ao timer' : soundOff() ? 'Som interrompido. Toque aqui' : 'Voltar ao timer';
+  $('mini-clock').textContent = clock;
   $('warn').textContent = soundOff() ? 'Som interrompido. Toque na tela para religar.'
     : wakeFailed ? 'A tela pode apagar sozinha. Desative o Bloqueio Automático nos Ajustes.' : '';
 }
@@ -498,8 +630,17 @@ function reviveSound() {
   if (!run || !soundOff()) return;
   unlockAudio().catch(() => false).then(() => { if (run && !run.paused) seek(position()); });
 }
-$('player').addEventListener('touchend', reviveSound);
-$('player').addEventListener('click', reviveSound);
+document.addEventListener('touchend', reviveSound);
+document.addEventListener('click', reviveSound);
+
+/** Faixa com o treino em andamento, em qualquer tela fora do timer. */
+function showMini() {
+  const on = !!run && $('player').hidden;
+  $('mini').hidden = !on;
+  document.body.classList.toggle('running', on);
+}
+$('mini').onclick = () => { if (!run) return; show('player'); setLocked(false); tick(); };
+$('browse').onclick = () => renderHome();
 
 function finish() {
   clearInterval(timer);
@@ -523,12 +664,16 @@ function finish() {
   $('warn').textContent = $('left').textContent = '';
   $('head').style.width = '100%';
   $('pause').textContent = 'Voltar aos treinos';
-  for (const id of ['prev', 'skip', 'stop', 'lock']) $(id).hidden = true;
+  for (const id of ['prev', 'skip', 'stop', 'lock', 'browse']) $(id).hidden = true;
+  // Terminou enquanto a pessoa via a lista: mostra o resultado. No editor ou no registro, não interrompe.
+  if (!$('home').hidden) show('player');
+  showMini();
+  refresh();
 }
 
-function leave() {
+function endRun() {
   if (run) {
-    if (!run.paused) account(position());
+    if (!run.paused) logTime(position());
     record({ ...run, completed: false });
   }
   clearInterval(timer);
@@ -537,13 +682,17 @@ function leave() {
   letSleep();
   run = null;
   localStorage.removeItem('andamento');
+}
+
+function leave() {
+  endRun();
   renderHome();
 }
 
 /* ---------- Trava ---------- */
 function setLocked(on) {
   $('player').classList.toggle('locked', on);
-  for (const id of ['prev', 'skip', 'stop', 'lock']) $(id).hidden = false;
+  for (const id of ['prev', 'skip', 'stop', 'lock', 'browse']) $(id).hidden = false;
   $('stop').textContent = 'Encerrar';
   clearTimeout(relock);
   if (!on) armRelock();
@@ -648,6 +797,7 @@ if ('serviceWorker' in navigator) {
     document.addEventListener('visibilitychange', () => { if (!document.hidden && !run) reg.update().catch(() => {}); });
   }).catch(() => {});
   // Versão nova pronta: recarrega só na lista de treinos, nunca no meio de um treino ou edição.
-  sw.addEventListener('controllerchange', () => { if (updating && !$('home').hidden) location.reload(); });
+  sw.addEventListener('controllerchange', () => { if (updating && !run && !$('home').hidden) location.reload(); });
 }
 renderHome();
+if (account) sync();

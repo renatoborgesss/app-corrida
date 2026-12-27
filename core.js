@@ -83,7 +83,7 @@ export function monthSummary(items, year, month) {
   return { count: list.length, total, running, days, items: list };
 }
 
-const validLog = (i) => i && typeof i.id === 'string' && Number.isFinite(i.start) && typeof i.name === 'string'
+const validLog = (i) => i && /^[\w-]{1,64}$/.test(i.id) && Number.isFinite(i.start) && typeof i.name === 'string'
   && i.done && typeof i.done === 'object' && Object.entries(i.done).every(([k, v]) => k in TYPES && Number.isFinite(v) && v >= 0);
 
 /** Junta uma cópia ao registro atual, sem repetir treinos. */
@@ -92,4 +92,17 @@ export function mergeLogs(current, incoming) {
   const ids = new Set(current.map((i) => i.id));
   const fresh = incoming.filter((i) => validLog(i) && !ids.has(i.id) && ids.add(i.id));
   return [...current, ...fresh.map(({ id, start, name, done, completed }) => ({ id, start, name: name.slice(0, 40), done, completed: completed === true }))];
+}
+
+/**
+ * Junta o registro do aparelho com o da conta `uid`. Cada item já enviado leva `up: uid`.
+ * Enviado antes e ausente na conta: foi apagado em outro aparelho, então sai daqui também.
+ */
+export function applyRemote(local, remote, uid) {
+  const there = new Set(remote.map((i) => i.id));
+  const kept = local
+    .filter((i) => i.up !== uid || there.has(i.id))
+    .map((i) => (there.has(i.id) ? { ...i, up: uid } : i));
+  const ids = new Set(kept.map((i) => i.id));
+  return mergeLogs(kept, remote).map((i) => (ids.has(i.id) ? i : { ...i, up: uid }));
 }

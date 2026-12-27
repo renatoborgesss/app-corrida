@@ -1,0 +1,22 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Cada pessoa lê e grava só os próprios treinos. Todo o resto é negado.
+    match /users/{uid}/runs/{runId} {
+      function mine() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      function valid(d) {
+        return d.keys().hasOnly(['start', 'name', 'done', 'completed'])
+          && d.keys().hasAll(['start', 'name', 'done', 'completed'])
+          && d.start is int
+          && d.name is string && d.name.size() <= 40
+          && d.done is map && d.done.size() <= 5
+          && d.completed is bool;
+      }
+      allow read, delete: if mine();
+      allow create, update: if mine() && valid(request.resource.data);
+    }
+  }
+}
