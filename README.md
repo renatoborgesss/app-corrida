@@ -2,7 +2,7 @@
 
 PWA para montar treinos de corrida, caminhada e tiro, com avisos por voz e bipe por cima da música.
 
-- `core.js`: regras do treino (etapas, avisos, tempos) e modelos prontos (`MODELS`). `app.js`: tela, som, trava. `gps.js`: distância e ritmo. `tracks.js`: rotas no aparelho. `map.js`: desenho da rota e GPX. `programs.js`: programas de semanas e modelos (`PROGRAMS`). `sw.js`: uso sem internet.
+- `core.js`: regras do treino (etapas, avisos, tempos) e modelos prontos (`MODELS`). `app.js`: tela, som, trava. `gps.js`: distância e ritmo. `tracks.js`: rotas no aparelho. `map.js`: desenho da rota e GPX. `programs.js`: programas de semanas e modelos (`PROGRAMS`). `plans.js`: planos por objetivo (`GOALS`), datas e ajustes depois de uma parada. `sw.js`: uso sem internet.
 - Rodar: `npm start` e abrir `http://localhost:8080`. Testar: `npm test`.
 - Publicar: qualquer hospedagem estática com HTTPS. Não há build. Ao mudar arquivos, troque a versão em `sw.js` e na tela Ajustes do `index.html`.
 
@@ -39,6 +39,17 @@ Quando os blocos acabam, o app avisa e entra em tempo extra: cronômetro, distâ
 - A agenda (`days`, em `settings/app`) liga cada dia da semana a um treino montado ou ao valor `programa`, que pede o próximo treino do programa seguido.
 - O próximo treino é o primeiro ainda não feito: faltar um dia não pula nada. Finalizar um treino do programa marca ele como feito; encerrar antes do fim não marca.
 
+## Treino por distância
+
+Um treino com um único bloco `{ type: 'correr', m }` dura até o GPS somar os metros (`metersOf('correr')`): aquecimento e caminhada final não contam. Durante o treino o bloco fica aberto; ao completar, `took` guarda os segundos que ele levou e o resto do treino passa a ter hora certa. Sem GPS, a pessoa pode fazer o bloco pelo tempo estimado com o ritmo dela nos últimos 30 dias. O app avisa cada quilômetro, a metade e os últimos 500 m.
+
+## Planos por objetivo
+
+- Um plano é um programa com o mapa `plan` (`goal`, `days`, `long`, `start`, `base`, `paused?`, `ended?`) e, em cada treino, `day`, `kind` e `skip?`. Só um fica ativo: o seguido em `settings/app`.
+- O treino longo sobe no máximo 10% sobre o maior dos últimos 30 dias, com uma semana leve a cada quatro. Só o dia do objetivo passa disso. O treino do dia é conferido de novo com o Registro na hora de começar (`safeItem`).
+- Faltou até 6 dias: passa para um dia livre da semana ou segue sem ele. De 7 a 13 dias: uma semana de volta a 70%. De 14 a 28: duas semanas, a 50% e 75%. Mais que isso: refaz o plano pelo que a pessoa corre hoje. A data final anda o necessário.
+- Versões anteriores à 14 ignoram os planos e os treinos por distância que estão na conta.
+
 ## Conta (Firebase)
 
 Tudo é gravado primeiro no aparelho, para funcionar sem internet, e enviado para a conta em seguida. Cada pessoa só acessa `users/{uid}`:
@@ -48,7 +59,7 @@ Tudo é gravado primeiro no aparelho, para funcionar sem internet, e enviado par
 | `runs/{id}` | treino registrado |
 | `runs/{id}/route/gps` | rota em texto compacto (`packPoints`, em `gps.js`) |
 | `workouts/{id}` | treino montado, com posição na lista e hora da última mudança |
-| `programs/{id}` | programa de semanas, com os treinos feitos |
+| `programs/{id}` | programa de semanas ou plano, com os treinos feitos |
 | `settings/app` | ajustes, agenda e programa seguido |
 
 - Treino montado ou ajuste mudado em dois aparelhos: vale a mudança mais recente (`applyWorkouts`, em `core.js`).

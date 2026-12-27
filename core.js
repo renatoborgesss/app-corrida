@@ -1,7 +1,9 @@
 // Regras do treino, sem tela nem som: fáceis de testar.
 export const LEAD = 5; // segundos de "prepare-se" antes do primeiro bloco
 const COUNTDOWN = 3;
-const REPEAT_AFTER = 1.6; // o aviso mais longo dura 1,5 s
+export const MAX_KM = 42; // áudios de quilômetro gravados
+const REPEAT_AFTER = 1.6; // o aviso de troca mais longo dura 1,5 s
+const REPEAT_LONG = 2.6; // "Distância concluída" dura 1,9 s
 
 export const TYPES = {
   aquecer: 'Aquecer',
@@ -24,18 +26,29 @@ export const MODELS = [
   plan('Corrida contínua', '20 minutos correndo sem parar', 5, [b('correr', 20)], 1, 5),
 ];
 
-/** Transforma o treino em uma lista plana de etapas com início e fim em segundos. */
-export function buildPhases(w) {
+export const PACE = 450; // segundos por km usados quando ainda não há corridas com GPS
+export const OPEN = 86400; // um bloco de distância fica aberto até a pessoa completar os metros
+
+/** Metros de um treino por distância, ou 0 se ele é por tempo. */
+export const metersIn = (w) => w.blocks[0]?.m ?? 0;
+export const kmText = (m) => `${(m / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} km`;
+
+/**
+ * Transforma o treino em uma lista plana de etapas com início e fim em segundos.
+ * Bloco de distância: vale `w.took` (segundos que levou) ou, antes disso, uma estimativa.
+ * Com `open`, em vez da estimativa ele fica aberto.
+ */
+export function buildPhases(w, { open = false, pace = PACE } = {}) {
   const phases = [];
   let start = 0;
-  const add = (type, dur, round) => {
+  const add = (type, dur, round, m) => {
     if (dur > 0) {
-      phases.push({ type, dur, start, end: start + dur, round });
+      phases.push({ type, dur, start, end: start + dur, round, ...(m && { m }) });
       start += dur;
     }
   };
   add('aquecer', w.warmup, 0);
-  for (let r = 1; r <= w.repeats; r++) for (const b of w.blocks) add(b.type, b.dur, r);
+  for (let r = 1; r <= w.repeats; r++) for (const b of w.blocks) add(b.type, b.m ? w.took ?? (open ? OPEN : Math.round((b.m / 1000) * pace)) : b.dur, r, b.m);
   add('desaquecer', w.cooldown, 0);
   return phases;
 }
@@ -43,9 +56,15 @@ export function buildPhases(w) {
 export const totalOf = (phases) => (phases.length ? phases[phases.length - 1].end : 0);
 
 /** Avisos sonoros do treino, em ordem de tempo. */
-export function buildCues(phases) {
+export function buildCues(phases, byTime = false) {
   const cues = [];
+  // A distância acaba quando os metros se completam: não há como contar 3 segundos antes.
+  const measured = (p) => !!p?.m && !byTime;
   phases.forEach((p, i) => {
+    if (measured(phases[i - 1])) {
+      cues.push({ t: p.start, name: 'distancia' }, { t: p.start + REPEAT_LONG, name: 'distancia' });
+      return;
+    }
     const before = i === 0 ? LEAD : phases[i - 1].dur;
     if (before >= COUNTDOWN + 3) cues.push({ t: p.start - COUNTDOWN, name: 'contagem' });
     else if (i === 0) cues.push({ t: -COUNTDOWN, name: 'contagem' });
@@ -53,9 +72,18 @@ export function buildCues(phases) {
     cues.push({ t: p.start, name: p.type }, { t: p.start + REPEAT_AFTER, name: p.type });
   });
   const last = phases[phases.length - 1];
-  if (last.dur >= COUNTDOWN + 3) cues.push({ t: last.end - COUNTDOWN, name: 'contagem' });
+  if (last.dur >= COUNTDOWN + 3 && !measured(last)) cues.push({ t: last.end - COUNTDOWN, name: 'contagem' });
   cues.push({ t: last.end, name: 'fim' });
   return cues;
+}
+
+/** Avisos dentro de um bloco de `m` metros: cada quilômetro, a metade e os últimos 500 m. */
+export function distanceCues(m) {
+  const cues = [];
+  for (let k = 1; k * 1000 < m; k++) cues.push({ at: k * 1000, name: `km${Math.min(k, MAX_KM)}` });
+  if (m >= 1000) cues.push({ at: m / 2, name: 'metade' });
+  if (m > 1000) cues.push({ at: m - 500, name: 'falta500' });
+  return cues.sort((a, b) => a.at - b.at);
 }
 
 export const phaseAt = (phases, pos) => phases.findIndex((p) => pos < p.end);
@@ -78,6 +106,20 @@ export function addSpan(phases, from, to, into) {
     if (sec > 0) into[p.type] = (into[p.type] || 0) + sec;
   }
   return into;
+}
+
+/** Metros de uma corrida do registro sem o aquecimento e a caminhada final. */
+export const ranMeters = (log) => Object.entries(log.gps?.by ?? {}).reduce((sum, [type, v]) => (type === 'aquecer' || type === 'desaquecer' ? sum : sum + v.m), 0);
+
+/** Ritmo médio correndo nos últimos 30 dias, em segundos por km. Sem corridas, vale PACE. */
+export function usualPace(logs, now) {
+  let m = 0;
+  let s = 0;
+  for (const l of logs) {
+    if (l.start < now - 30 * 864e5 || l.start > now) continue;
+    for (const type of ['correr', 'tiro']) { m += l.gps?.by[type]?.m ?? 0; s += l.gps?.by[type]?.s ?? 0; }
+  }
+  return m >= 1000 ? Math.min(900, Math.max(210, Math.round((s / m) * 1000))) : PACE;
 }
 
 /** Resumo de um mês no fuso do aparelho. `month` vai de 0 a 11. */
@@ -129,7 +171,10 @@ const BLOCKS = ['correr', 'caminhar', 'tiro'];
 const whole = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
 export const validWorkout = (w) => isMap(w) && validId(w.id) && typeof w.name === 'string' && whole(w.warmup, 0, 5999)
   && whole(w.cooldown, 0, 5999) && whole(w.repeats, 1, 50) && Array.isArray(w.blocks) && w.blocks.length > 0
-  && w.blocks.length <= 100 && w.blocks.every((b) => isMap(b) && BLOCKS.includes(b.type) && whole(b.dur, 5, 5999));
+  && w.blocks.length <= 100 && (w.blocks.some((b) => isMap(b) && b.m)
+    // Por distância: um bloco só, sem repetição.
+    ? w.blocks.length === 1 && w.repeats === 1 && BLOCKS.includes(w.blocks[0].type) && whole(w.blocks[0].m, 500, 100000)
+    : w.blocks.every((b) => isMap(b) && BLOCKS.includes(b.type) && whole(b.dur, 5, 5999)));
 
 /** Acrescenta os treinos montados ou programas de uma cópia; o que já existe aqui fica como está. */
 export function mergeWorkouts(current, incoming, { valid, clean } = WORKOUT) {
@@ -141,7 +186,7 @@ export function mergeWorkouts(current, incoming, { valid, clean } = WORKOUT) {
 
 /** Só o treino em si, sem as marcas de envio para a conta. */
 export const cleanWorkout = ({ id, name, warmup, cooldown, repeats, blocks, pin }) => ({
-  id, name: name.slice(0, 40), warmup, cooldown, repeats, blocks: blocks.map(({ type, dur }) => ({ type, dur })), ...(pin === true && { pin }),
+  id, name: name.slice(0, 40), warmup, cooldown, repeats, blocks: blocks.map(({ type, dur, m }) => (m ? { type, m } : { type, dur })), ...(pin === true && { pin }),
 });
 
 /** Como conferir e limpar um treino montado. Os programas têm o par deles. */

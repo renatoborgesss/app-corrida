@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildPhases, buildCues, totalOf, phaseAt, fmt, addSpan, openEnded, monthSummary, mergeLogs, mergeWorkouts, pinnedFirst, copyName, MODELS, applyWorkouts, unsentWorkout, applyRemote } from '../core.js';
+import { buildPhases, buildCues, totalOf, phaseAt, fmt, addSpan, openEnded, monthSummary, mergeLogs, mergeWorkouts, pinnedFirst, copyName, MODELS, applyWorkouts, unsentWorkout, applyRemote, PACE, OPEN, distanceCues, validWorkout, cleanWorkout, usualPace, ranMeters } from '../core.js';
 
 const w = { warmup: 60, cooldown: 30, repeats: 2, blocks: [{ type: 'correr', dur: 120 }, { type: 'caminhar', dur: 60 }, { type: 'tiro', dur: 180 }] };
 
@@ -144,4 +144,42 @@ test('exemplos do app dão lugar aos treinos da conta e só sobem se ela estiver
 test('treino de outra conta não é enviado, e o inválido da conta é ignorado', () => {
   const out = join([plan('a', { at: 1, up: 'outra', dirty: true })], [inCloud('b', { repeats: 0 })]);
   assert.deepEqual(out.map((w) => [w.id, unsentWorkout(w, 'eu')]), [['a', false]]);
+});
+
+const km3 = { id: 'abcdefgh', name: '3 km', warmup: 300, cooldown: 300, repeats: 1, blocks: [{ type: 'correr', m: 3000 }] };
+
+test('treino por distância: aberto, estimado ou com o tempo que levou', () => {
+  assert.equal(totalOf(buildPhases(km3)), 600 + 3 * PACE);
+  assert.equal(totalOf(buildPhases(km3, { pace: 400 })), 1800);
+  assert.equal(buildPhases(km3, { open: true })[1].dur, OPEN);
+  const p = buildPhases({ ...km3, took: 1300 }, { open: true });
+  assert.equal(p[1].m, 3000);
+  assert.equal(p[2].start, 1600);
+});
+
+test('ao completar a distância avisa duas vezes e não conta 3 segundos antes', () => {
+  const p = buildPhases({ ...km3, took: 1300 });
+  const near = (cues) => cues.filter((c) => c.t > 1500 && c.t < 1700).map((c) => c.name);
+  assert.deepEqual(near(buildCues(p)), ['distancia', 'distancia']);
+  assert.deepEqual(near(buildCues(p, true)), ['contagem', 'desaquecer', 'desaquecer']);
+});
+
+test('avisos de distância: cada km, metade e últimos 500 m', () => {
+  assert.deepEqual(distanceCues(3000).map((c) => `${c.name}@${c.at}`), ['km1@1000', 'metade@1500', 'km2@2000', 'falta500@2500']);
+  assert.deepEqual(distanceCues(500), []);
+  assert.equal(distanceCues(42200).filter((c) => c.name.startsWith('km')).length, 42);
+});
+
+test('valida e limpa treinos por distância', () => {
+  assert.ok(validWorkout(km3));
+  assert.deepEqual(cleanWorkout({ ...km3, took: 9, program: 'x' }), km3);
+  for (const bad of [{ repeats: 2 }, { blocks: [{ type: 'correr', m: 100 }] }, { blocks: [{ type: 'correr', m: 3000 }, { type: 'correr', dur: 60 }] }]) assert.ok(!validWorkout({ ...km3, ...bad }));
+});
+
+test('ritmo de costume: só corrida, dos últimos 30 dias', () => {
+  const now = Date.now();
+  const log = (ago, m, s) => ({ start: now - ago * 864e5, gps: { m, moving: s, by: { correr: { m, s }, aquecer: { m: 400, s: 300 } } } });
+  assert.equal(usualPace([], now), PACE);
+  assert.equal(usualPace([log(2, 3000, 1200), log(40, 3000, 3000)], now), 400);
+  assert.equal(ranMeters(log(2, 3000, 1200)), 3000);
 });

@@ -63,6 +63,8 @@ export function createTrack(saved) {
     },
     cut,
     get distance() { return s.m; },
+    /** Metros feitos em um tipo de bloco. */
+    metersOf: (type) => s.by[type]?.m ?? 0,
     /** Segundos desde a última posição boa, ou null se ainda não houve. */
     silence: (now) => (seen === null ? null : now - seen),
     /** Segundos por quilômetro nos últimos 30 s, ou null se parado ou sem sinal. */

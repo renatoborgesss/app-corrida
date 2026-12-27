@@ -1,10 +1,10 @@
 // Troque a versão aqui e na tela Ajustes do index.html sempre que publicar arquivos novos.
-const CACHE = 'ritmo-v13';
+const CACHE = 'ritmo-v14';
 const FILES = [
-  './', 'index.html', 'app.css', 'app.js', 'core.js', 'gps.js', 'tracks.js', 'map.js', 'programs.js', 'cloud.js', 'firebase.js', 'manifest.webmanifest',
+  './', 'index.html', 'app.css', 'app.js', 'core.js', 'gps.js', 'tracks.js', 'map.js', 'programs.js', 'plans.js', 'cloud.js', 'firebase.js', 'manifest.webmanifest',
   'fonts/archivo-latin.woff2',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
-  ...['correr', 'caminhar', 'tiro', 'aquecer', 'desaquecer', 'fim', 'contagem'].map((n) => `audio/${n}.mp3`),
+  ...['correr', 'caminhar', 'tiro', 'aquecer', 'desaquecer', 'fim', 'contagem', 'metade', 'falta500', 'distancia', 'semgps', ...Array.from({ length: 42 }, (_, i) => `km${i + 1}`)].map((n) => `audio/${n}.mp3`),
 ];
 
 self.addEventListener('install', (e) => {

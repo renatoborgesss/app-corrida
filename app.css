@@ -35,6 +35,7 @@ h2 { font-size: 20px; line-height: 1.2; font-weight: 800; }
 .btn.round { width: 48px; padding: 0; flex: none; }
 .btn.danger { color: #ff9d8a; }
 .btn:disabled { opacity: .4; }
+.btn:active:not(:disabled), .chips button:active, .choices button:active, .model:active { opacity: .75; }
 #new { padding-left: 12px; }
 .row { display: flex; gap: 8px; }
 .row > .btn { flex: 1 1 0; min-width: 0; padding-inline: 8px; }
@@ -230,6 +231,40 @@ progress::-moz-progress-bar { background: var(--accent); }
 #pe-err { color: #ff9d8a; font-weight: 700; }
 #pe-err:empty { display: none; }
 
+/* ---------- Planos por objetivo ---------- */
+#ask { border: 3px solid var(--accent); }
+#pl-body { display: grid; gap: 10px; }
+#pl-body h2 { padding: 8px 6px 0; } #pl-body .card h2 { padding: 0; }
+#pl-step { padding-bottom: 0; } #pl-bar { margin: 0 6px; width: auto; }
+#planner h1:focus { outline: none; box-shadow: none; }
+.big.num { font-size: 56px; line-height: 1; }
+.line .round { font-size: 26px; line-height: 1; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chips button { min-width: 56px; min-height: 48px; padding: 4px 16px; border: 0; border-radius: 24px; background: var(--raise); font-weight: 800; font-variant-numeric: tabular-nums; }
+.chips.week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.chips.week button { min-width: 0; min-height: 56px; padding: 0; font-size: 16px; border-radius: 20px; }
+.chips [aria-pressed=true] { background: var(--accent); color: var(--ink); }
+.chips button:disabled { opacity: .4; }
+ol.weeks { list-style: none; display: grid; }
+.weeks li { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 9px 0; font-variant-numeric: tabular-nums; }
+.weeks li + li { border-top: 1px solid var(--raise); }
+.weeks li > span:last-child { text-align: right; font-weight: 700; }
+.weeks b { display: block; } .weeks small, .session small { font-size: 16px; font-weight: 500; color: var(--soft); }
+.session small { display: block; }
+.session.skip b { color: var(--soft); }
+#goals .num, #prog-mine .num { font-size: 22px; word-spacing: .15em; }
+.week > summary { list-style: none; display: flex; justify-content: space-between; align-items: center; padding: 8px 6px 0; min-height: 48px; font-size: 20px; font-weight: 800; cursor: pointer; }
+.week > summary::-webkit-details-marker { display: none; }
+.week > summary small { margin-left: auto; font-size: 16px; font-weight: 600; color: var(--soft); }
+.week > summary::after { content: ''; width: 9px; height: 9px; margin: 0 8px 4px 14px; border: solid var(--soft); border-width: 0 2.5px 2.5px 0; transform: rotate(45deg); }
+.week[open] > summary::after { transform: rotate(225deg); margin-bottom: -4px; }
+.week .session + .session { margin-top: 8px; }
+.session .num { word-spacing: .12em; }
+dialog { margin: auto; width: min(calc(100vw - 32px), 440px); padding: 20px; border: 0; border-radius: 28px; background: var(--card); color: #fff; }
+dialog::backdrop { background: rgb(0 0 0 / .7); }
+dialog p { color: var(--soft); margin: 8px 0 14px; }
+#choose-options { display: grid; gap: 8px; }
+
 /* ---------- Ajustes ---------- */
 #settings .card > .btn { width: 100%; }
 #acc-text { overflow-wrap: anywhere; }
@@ -290,6 +325,7 @@ body.running #notice { bottom: calc(var(--tabs) + 104px + env(safe-area-inset-bo
 #clock { font-size: min(61cqw, 56cqh); line-height: .9; letter-spacing: -.026em; margin-left: -.02em; white-space: nowrap; }
 #clock.long { font-size: min(46cqw, 56cqh); }
 #clock.hour { font-size: min(33cqw, 56cqh); }
+[data-open] #clock { margin-bottom: min(7cqw, 7cqh); } /* espaço para a vírgula */
 #next { margin-top: 2cqh; font-size: clamp(15px, min(7.6cqw, 11cqh), 32px); line-height: 1.1; font-weight: 700; }
 [data-phase=extra] #next, [data-phase=fim] #next { font-size: clamp(15px, min(5.4cqw, 10cqh), 22px); }
 #gps-msg, #warn { padding: 0 12px; font-weight: 700; line-height: 1.2; }
@@ -331,4 +367,7 @@ body.running #notice { bottom: calc(var(--tabs) + 104px + env(safe-area-inset-bo
 #list .head:has(.ask) > div { flex-basis: 50%; }
 #list .head .ask { order: 1; flex: 1 0 100%; margin-right: 10px; }
 @media (max-height: 560px) { #player[data-phase=extra]:not(.locked) #pl-strip { display: none; } }
+/* Sem GPS aparece mais um botão: os números parados dão lugar ao cartão. */
+@media (max-height: 760px) { #player:not(.locked):has(#by-time:not([hidden])) :is(#gps, #pl-strip) { display: none; } }
+@media (max-height: 560px) { #player:not(.locked):has(#by-time:not([hidden])) #warn { display: none; } }
 @media (max-width: 350px) { #resume .btn { padding-left: 4px; padding-right: 4px; font-size: 14px; } #player[data-phase=extra] #next { font-size: 13px; } }

@@ -44,6 +44,7 @@
     <p>No iPhone, os avisos sonoros podem não tocar neste navegador. Copie o endereço desta página e abra no Safari.</p>
   </section>
   <p id="empty" class="card" hidden>Você não tem treinos salvos. Toque em “Novo treino” para montar um.</p>
+  <section id="ask" class="card" aria-live="polite" hidden></section>
   <div id="hero"></div>
   <div class="row tools">
     <button id="test" class="btn light">Testar aviso</button>
@@ -57,10 +58,27 @@
 
 <main id="picker" class="page" hidden>
   <header><button id="picker-back" class="btn light round" aria-label="Voltar"><svg><use href="#i-volta"/></svg></button><h1>Novo treino</h1></header>
-  <button id="blank" class="btn go">Montar do zero</button>
+  <button id="by-km" class="btn go">Correr uma distância</button>
+  <button id="blank" class="btn">Montar com blocos de tempo</button>
   <h2>Ou comece por um modelo</h2>
   <p class="hint">Toque em um deles para ajustar os tempos antes de salvar.</p>
   <ul id="models" class="cards"></ul>
+</main>
+
+<main id="distance" class="page" hidden>
+  <header><button id="km-back" class="btn light round" aria-label="Voltar"><svg><use href="#i-volta"/></svg></button><h1>Correr uma distância</h1></header>
+  <div class="line card"><button id="km-minus" class="btn light round" aria-label="Menos meio quilômetro">−</button><output id="km" class="big num"></output><button id="km-plus" class="btn light round" aria-label="Mais meio quilômetro">+</button></div>
+  <p id="km-about" class="hint"></p>
+  <p class="hint">O app avisa a cada quilômetro, na metade e nos últimos 500 metros. Precisa do GPS e da tela acesa. Caminhar também conta.</p>
+  <label class="field">Nome<input id="km-name" maxlength="40" autocomplete="off" placeholder="Correr"></label>
+  <button id="km-save" class="btn go">Salvar treino</button>
+</main>
+
+<main id="planner" class="page" hidden>
+  <header><button id="pl-back" class="btn light round" aria-label="Voltar"><svg><use href="#i-volta"/></svg></button><h1 id="pl-title" tabindex="-1"></h1></header>
+  <p id="pl-step" class="hint"></p>
+  <progress id="pl-bar" max="1" value="0" aria-labelledby="pl-step"></progress>
+  <div id="pl-body"></div>
 </main>
 
 <main id="editor" class="page" hidden>
@@ -84,16 +102,20 @@
 <main id="day" class="page" hidden>
   <header><button id="day-back" class="btn light round" aria-label="Voltar"><svg><use href="#i-volta"/></svg></button><h1 id="day-name"></h1></header>
   <p class="hint">O que você escolher vale toda semana.</p>
+  <p id="day-plan" class="card" hidden></p>
   <ul id="day-list" class="cards choices"></ul>
 </main>
 
 <main id="programs" class="page" hidden>
-  <header><button id="progs-back" class="btn light round" aria-label="Voltar"><svg><use href="#i-volta"/></svg></button><h1>Programas</h1></header>
+  <header><button id="progs-back" class="btn light round" aria-label="Voltar"><svg><use href="#i-volta"/></svg></button><h1>Planos</h1></header>
   <ul id="prog-mine" class="cards"></ul>
-  <button id="prog-blank" class="btn go">Montar do zero</button>
-  <h2>Ou comece por um modelo</h2>
-  <p class="hint">São pontos de partida gerais. Se você sente dor ou tem problema de saúde, fale antes com um médico.</p>
+  <h2>Escolha um objetivo</h2>
+  <p class="hint">O app monta as semanas nos dias em que você treina.</p>
+  <ul id="goals" class="cards"></ul>
+  <h2>Programas prontos</h2>
+  <p class="hint">Sem data marcada: o próximo treino espera por você. São pontos de partida gerais. Se você sente dor ou tem problema de saúde, fale antes com um médico.</p>
   <ul id="prog-models" class="cards"></ul>
+  <button id="prog-blank" class="btn">Montar do zero</button>
 </main>
 
 <main id="program" class="page" hidden>
@@ -102,6 +124,8 @@
     <p id="prog-count"></p>
     <progress id="prog-bar" max="1" value="0" aria-labelledby="prog-count"></progress>
     <button id="prog-follow" class="btn light"></button>
+    <div id="plan-row" class="row"><button id="plan-pause" class="btn light"></button><button id="plan-days" class="btn">Mudar dias</button></div>
+    <button id="plan-end" class="btn">Encerrar plano</button>
   </section>
   <section id="prog-days-box" class="card">
     <h2>Dias do programa</h2>
@@ -170,7 +194,7 @@
     <p>No iPhone, abra no Safari, toque em Compartilhar e em “Adicionar à Tela de Início”. No Android, abra o menu do Chrome e toque em “Instalar app”.</p>
     <p>Instale antes de começar a registrar: o app instalado guarda os dados separado do navegador, e o Safari pode apagar os dados de um site que você fica dias sem abrir.</p>
   </section>
-  <p id="version">Versão 13</p>
+  <p id="version">Versão 14</p>
 </main>
 
 <button id="mini" hidden><span><b id="mini-phase"></b><small id="mini-next">Voltar ao timer</small></span><span id="mini-clock"></span></button>
@@ -194,10 +218,11 @@
   </div>
   <p id="gps-msg" role="status"></p>
   <p id="warn" role="status"></p>
-  <div id="gps" class="stats" hidden><p class="stat"><b id="gps-km">0,00</b> <span>km</span></p><p class="stat"><b id="gps-pace">–</b> <span>min/km</span></p></div>
+  <div id="gps" class="stats" hidden><p class="stat"><b id="gps-km">0,00</b> <span id="gps-unit">km</span></p><p class="stat"><b id="gps-pace">–</b> <span>min/km</span></p></div>
   <div id="pl-strip" class="strip"><i id="head"></i></div>
   <div id="controls">
     <div class="row"><button id="prev" class="btn">Voltar bloco</button><button id="skip" class="btn">Pular bloco</button></div>
+    <button id="by-time" class="btn" hidden>Sem GPS: completar por tempo</button>
     <button id="end" class="btn go big" hidden>Finalizar treino</button>
     <div class="row"><button id="end-plan" class="btn" hidden>Finalizar sem o tempo extra</button><button id="pause" class="btn light big">Pausar</button></div>
     <button id="see-log" class="btn" hidden>Ver registro de corridas</button>
@@ -205,6 +230,7 @@
   </div>
   <div id="locked"><button id="unlock"><i><svg><use href="#i-trava"/></svg></i><span>Segure 2 segundos para destravar</span></button></div>
 </main>
+<dialog id="choose" aria-labelledby="choose-title"><h2 id="choose-title"></h2><p id="choose-text"></p><div id="choose-options"></div></dialog>
 <script type="module" src="app.js"></script>
 </body>
 </html>
