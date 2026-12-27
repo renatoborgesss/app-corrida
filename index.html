@@ -7,7 +7,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Ritmo</title>
 <meta name="description" content="Monte treinos de corrida, caminhada e tiro com avisos sonoros.">
-<meta name="theme-color" content="#0c1215">
+<meta name="theme-color" content="#0e0e0f">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Ritmo">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
@@ -17,113 +17,144 @@
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
-<main id="home">
-  <header><h1>Ritmo</h1><button id="new" class="btn dark">Novo treino</button></header>
-  <section id="resume" class="note" hidden>
+<svg class="sprite" aria-hidden="true">
+  <symbol id="i-treinos" viewBox="0 0 24 24"><path d="M4 20v-6M9.3 20V8M14.6 20v-9M20 20V4"/></symbol>
+  <symbol id="i-registro" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/></symbol>
+  <symbol id="i-ajustes" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/></symbol>
+  <symbol id="i-novo" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-volta" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-vai" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+  <symbol id="i-mais" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z"/></symbol>
+  <symbol id="i-ok" viewBox="0 0 24 24"><path d="M6 12.5l4 4 8-9"/></symbol>
+  <symbol id="i-trava" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+</svg>
+
+<main id="home" class="page">
+  <header><h1>Treinos</h1><button id="new" class="btn light"><svg><use href="#i-novo"/></svg>Novo treino</button></header>
+  <div id="week"></div>
+  <section id="resume" class="card" hidden>
     <p id="resume-text"></p>
-    <div class="row"><button id="resume-end" class="btn dark">Finalizar</button><button id="resume-yes" class="btn dark">Continuar</button><button id="resume-no" class="btn">Descartar</button></div>
+    <div class="row"><button id="resume-end" class="btn light">Finalizar</button><button id="resume-yes" class="btn light">Continuar</button><button id="resume-no" class="btn">Descartar</button></div>
   </section>
-  <div id="notice" role="status"></div>
-  <section id="safari" class="alert" hidden>
+  <section id="safari" class="card" hidden>
     <h2>Abra no Safari</h2>
     <p>No iPhone, os avisos sonoros podem não tocar neste navegador. Copie o endereço desta página e abra no Safari.</p>
   </section>
-  <section class="month">
-    <div><h2 id="month-name"></h2><p id="month-count"></p><p id="month-where"></p></div>
-    <button id="open-log" class="btn">Ver registro</button>
-  </section>
-  <label class="check"><input type="checkbox" id="use-gps"><span><b>Medir distância com GPS</b><small>Só com a tela acesa e o Ritmo aberto. Desligue na esteira.</small></span></label>
-  <p id="empty" hidden>Você não tem treinos salvos. Toque em “Novo treino” para montar um.</p>
+  <p id="empty" class="card" hidden>Você não tem treinos salvos. Toque em “Novo treino” para montar um.</p>
+  <div id="hero"></div>
+  <div class="row tools">
+    <button id="test" class="btn light">Testar aviso</button>
+    <label class="btn light switch"><input type="checkbox" id="use-gps"><span id="gps-label">GPS ligado</span></label>
+  </div>
+  <p id="test-msg" role="status"></p>
   <ul id="list" class="cards"></ul>
-  <section class="note">
-    <h2>Antes de sair</h2>
-    <p>Tire o iPhone do modo silencioso, senão os avisos ficam mudos. Dê play no Spotify, volte para cá e toque em testar: a música deve continuar por baixo do aviso.</p>
-    <button id="test" class="btn">Testar aviso</button>
-    <p id="test-msg" role="status"></p>
-    <details id="diag-box" hidden><summary>Diagnóstico do som</summary><p id="diag"></p><button id="copy" class="btn">Copiar diagnóstico</button></details>
-  </section>
-  <section id="install" class="note" hidden>
-    <h2>Instalar no celular</h2>
-    <p>No iPhone, abra no Safari, toque em Compartilhar e em “Adicionar à Tela de Início”. No Android, abra o menu do Chrome e toque em “Instalar app”.</p>
-    <p>Instale antes de começar a registrar: o app instalado guarda os dados separado do navegador, e o Safari pode apagar os dados de um site que você fica dias sem abrir.</p>
-  </section>
-  <p id="version">Versão 8</p>
+  <div id="notice" role="status"></div>
 </main>
 
-<main id="picker" hidden>
-  <header><h1>Novo treino</h1><button id="picker-back" class="btn">Voltar</button></header>
+<main id="picker" class="page" hidden>
+  <header><button id="picker-back" class="btn light round" aria-label="Voltar"><svg><use href="#i-volta"/></svg></button><h1>Novo treino</h1></header>
   <button id="blank" class="btn go">Montar do zero</button>
   <h2>Ou comece por um modelo</h2>
   <p class="hint">Toque em um deles para ajustar os tempos antes de salvar.</p>
   <ul id="models" class="cards"></ul>
 </main>
 
-<main id="editor" hidden>
+<main id="editor" class="page" hidden>
   <form id="form" novalidate>
-    <header><h1 id="ed-title">Treino</h1><button type="button" id="cancel" class="btn">Cancelar</button></header>
+    <header><button type="button" id="cancel" class="btn light round" aria-label="Cancelar"><svg><use href="#i-volta"/></svg></button><h1 id="ed-title">Treino</h1></header>
+    <div class="card total"><p>Tempo total <strong id="ed-total"></strong></p><div id="ed-strip" class="strip"></div></div>
     <label class="field">Nome<input id="name" maxlength="40" autocomplete="off"></label>
-    <div id="ed-strip" class="strip"></div>
-    <div class="line" data-phase="aquecer"><span class="lbl">Aquecer</span><span class="time" id="warmup"></span></div>
+    <div class="line card"><span class="lbl">Aquecer</span><span class="time" id="warmup"></span></div>
     <h2>Sequência</h2>
     <ol id="blocks"></ol>
     <button type="button" id="add" class="btn">Adicionar bloco</button>
-    <div class="line"><span class="lbl">Repetir a sequência</span>
-      <span class="step"><button type="button" id="rep-minus" aria-label="Menos repetições">−</button><output id="repeats">1</output><button type="button" id="rep-plus" aria-label="Mais repetições">+</button></span></div>
-    <div class="line" data-phase="desaquecer"><span class="lbl">Desaquecer</span><span class="time" id="cooldown"></span></div>
-    <p class="total">Tempo total <strong id="ed-total"></strong></p>
+    <div class="line card"><span class="lbl">Repetir a sequência</span>
+      <span class="step"><button type="button" id="rep-minus" class="btn light round" aria-label="Menos repetições">−</button><output id="repeats">1</output><button type="button" id="rep-plus" class="btn light round" aria-label="Mais repetições">+</button></span></div>
+    <div class="line card"><span class="lbl">Desaquecer</span><span class="time" id="cooldown"></span></div>
     <p id="err" role="alert"></p>
     <button class="btn go">Salvar treino</button>
-    <button type="button" id="del" class="btn quiet">Excluir treino</button>
+    <button type="button" id="del" class="btn danger">Excluir treino</button>
   </form>
 </main>
 
-<main id="log" hidden>
-  <header><h1>Registro</h1><button id="log-back" class="btn">Voltar</button></header>
-  <section class="account">
+<main id="log" class="page" hidden>
+  <header><h1>Registro</h1></header>
+  <div class="monthnav"><button id="log-prev" class="btn round" aria-label="Mês anterior"><svg><use href="#i-volta"/></svg></button><h2 id="log-month" aria-live="polite"></h2><button id="log-next" class="btn round" aria-label="Próximo mês"><svg><use href="#i-vai"/></svg></button></div>
+  <div class="stats">
+    <p class="stat main"><b id="log-count"></b> <span id="log-count-unit"></span></p>
+    <p class="stat" id="log-km-box"><b id="log-km"></b> <span>km</span></p>
+    <p class="stat" id="log-total-box"><b id="log-total"></b> <span id="log-total-unit"></span></p>
+  </div>
+  <p id="log-time"></p>
+  <div id="log-days" class="card"></div>
+  <ul id="log-list" class="cards"></ul>
+  <p id="month-where"></p>
+</main>
+
+<main id="settings" class="page" hidden>
+  <header><h1>Ajustes</h1></header>
+  <section class="card">
+    <h2>Conta</h2>
     <p id="acc-text"></p>
-    <button id="acc-in" class="btn dark" hidden>Entrar com Google</button>
+    <button id="acc-in" class="btn light" hidden>Entrar com Google</button>
     <button id="acc-out" class="btn" hidden>Sair</button>
-    <button id="acc-wipe" class="btn" hidden>Apagar os treinos deste aparelho</button>
+    <button id="acc-wipe" class="btn danger" hidden>Apagar os treinos deste aparelho</button>
     <p id="acc-msg" role="status"></p>
   </section>
-  <div class="monthnav"><button id="log-prev" class="btn" aria-label="Mês anterior">‹</button><h2 id="log-month" aria-live="polite"></h2><button id="log-next" class="btn" aria-label="Próximo mês">›</button></div>
-  <p id="log-count"></p>
-  <p id="log-time"></p>
-  <div id="log-days"></div>
-  <ul id="log-list" class="cards"></ul>
-  <section class="note">
+  <section class="card">
+    <h2>Antes de sair para correr</h2>
+    <p>Tire o iPhone do modo silencioso, senão os avisos ficam mudos. Dê play no Spotify, volte para cá e toque em “Testar aviso” na tela Treinos: a música deve continuar por baixo do aviso.</p>
+    <p>O GPS só mede com a tela acesa e o Ritmo aberto. Desligue na esteira.</p>
+    <details id="diag-box" hidden><summary>Diagnóstico do som</summary><p id="diag"></p><button id="copy" class="btn">Copiar diagnóstico</button></details>
+  </section>
+  <section class="card">
     <h2>Cópia de segurança</h2>
     <p>As rotas ficam só neste aparelho, e sem entrar na conta o registro também. Salve uma cópia de vez em quando para não perder.</p>
     <p>O arquivo inclui treinos, registro e rotas. Uma rota pode mostrar onde você mora: guarde em lugar privado.</p>
-    <div class="row"><button id="export" class="btn">Salvar cópia</button><button id="import" class="btn">Restaurar cópia</button></div>
+    <div class="row"><button id="export" class="btn light">Salvar cópia</button><button id="import" class="btn">Restaurar cópia</button></div>
     <input id="import-file" type="file" accept="application/json,.json" hidden>
     <p id="backup-msg" role="status"></p>
   </section>
+  <section id="install" class="card" hidden>
+    <h2>Instalar no celular</h2>
+    <p>No iPhone, abra no Safari, toque em Compartilhar e em “Adicionar à Tela de Início”. No Android, abra o menu do Chrome e toque em “Instalar app”.</p>
+    <p>Instale antes de começar a registrar: o app instalado guarda os dados separado do navegador, e o Safari pode apagar os dados de um site que você fica dias sem abrir.</p>
+  </section>
+  <p id="version">Versão 9</p>
 </main>
 
 <button id="mini" hidden><span><b id="mini-phase"></b><small id="mini-next">Voltar ao timer</small></span><span id="mini-clock"></span></button>
 
+<nav id="tabs" aria-label="Telas">
+  <button data-go="home"><svg><use href="#i-treinos"/></svg>Treinos</button>
+  <button data-go="log"><svg><use href="#i-registro"/></svg>Registro</button>
+  <button data-go="settings"><svg><use href="#i-ajustes"/></svg>Ajustes</button>
+</nav>
+
 <main id="player" hidden>
   <div id="flash"></div>
   <div class="top"><span id="round"></span><span id="left"></span></div>
-  <div class="mid" id="mid">
-    <p id="phase"></p>
-    <p id="clock" role="timer"></p>
-    <p id="next"></p>
-    <div id="gps" hidden><p><b id="gps-km">0,00</b> <span>km</span></p><p><b id="gps-pace">–</b> <span>min/km</span></p></div>
-    <p id="gps-msg" role="status"></p>
-    <p id="warn" role="status"></p>
+  <div id="panel">
+    <i id="level"></i>
+    <div class="mid" id="mid">
+      <p id="phase"></p>
+      <p id="clock" role="timer"></p>
+      <p id="next"></p>
+    </div>
   </div>
+  <p id="gps-msg" role="status"></p>
+  <p id="warn" role="status"></p>
+  <div id="gps" class="stats" hidden><p class="stat"><b id="gps-km">0,00</b> <span>km</span></p><p class="stat"><b id="gps-pace">–</b> <span>min/km</span></p></div>
   <div id="pl-strip" class="strip"><i id="head"></i></div>
   <div id="controls">
-    <div class="row"><button id="prev">Voltar bloco</button><button id="skip">Pular bloco</button></div>
-    <button id="end" class="big" hidden>Finalizar treino</button>
-    <button id="end-plan" hidden>Finalizar sem o tempo extra</button>
-    <button id="pause" class="big">Pausar</button>
-    <button id="see-log" hidden>Ver registro de corridas</button>
-    <div class="row"><button id="stop">Encerrar</button><button id="browse">Ver treinos</button><button id="lock">Travar tela</button></div>
+    <div class="row"><button id="prev" class="btn">Voltar bloco</button><button id="skip" class="btn">Pular bloco</button></div>
+    <button id="end" class="btn go big" hidden>Finalizar treino</button>
+    <div class="row"><button id="end-plan" class="btn" hidden>Finalizar sem o tempo extra</button><button id="pause" class="btn light big">Pausar</button></div>
+    <button id="see-log" class="btn" hidden>Ver registro de corridas</button>
+    <div class="row"><button id="stop" class="btn">Encerrar</button><button id="browse" class="btn">Ver treinos</button><button id="lock" class="btn">Travar tela</button></div>
   </div>
-  <div id="locked"><button id="unlock"><span>Segure 2 segundos para destravar</span></button></div>
+  <div id="locked"><button id="unlock"><i><svg><use href="#i-trava"/></svg></i><span>Segure 2 segundos para destravar</span></button></div>
 </main>
 <script type="module" src="app.js"></script>
 </body>

@@ -1,9 +1,8 @@
-// Troque a versão aqui e no rodapé do index.html sempre que publicar arquivos novos.
-const CACHE = 'ritmo-v8';
+// Troque a versão aqui e na tela Ajustes do index.html sempre que publicar arquivos novos.
+const CACHE = 'ritmo-v9';
 const FILES = [
   './', 'index.html', 'app.css', 'app.js', 'core.js', 'gps.js', 'tracks.js', 'cloud.js', 'firebase.js', 'manifest.webmanifest',
-  'fonts/barlow-condensed-latin-500-normal.woff2',
-  'fonts/barlow-condensed-latin-700-normal.woff2',
+  'fonts/archivo-latin.woff2',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
   ...['correr', 'caminhar', 'tiro', 'aquecer', 'desaquecer', 'fim', 'contagem'].map((n) => `audio/${n}.mp3`),
 ];

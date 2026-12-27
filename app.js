@@ -9,6 +9,19 @@ const el = (tag, props = {}, ...kids) => {
   n.append(...kids);
   return n;
 };
+const icon = (name) => {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  use.setAttribute('href', `#i-${name}`);
+  svg.append(use);
+  return svg;
+};
+/** Botão só com ícone: o nome vai para o leitor de tela. */
+const iconButton = (name, label, className, onclick) => {
+  const b = el('button', { className: `btn round ${className}`, onclick }, icon(name));
+  b.setAttribute('aria-label', label);
+  return b;
+};
 const load = (k, fallback) => {
   try { return JSON.parse(localStorage.getItem(k)) ?? fallback; } catch { return fallback; }
 };
@@ -43,7 +56,9 @@ function summary(w) {
 }
 
 function show(id) {
-  for (const s of ['home', 'picker', 'editor', 'log', 'player']) $(s).hidden = s !== id;
+  for (const s of ['home', 'picker', 'editor', 'log', 'settings', 'player']) $(s).hidden = s !== id;
+  document.body.classList.toggle('tabbed', ['home', 'log', 'settings'].includes(id));
+  document.querySelectorAll('#tabs button').forEach((b) => { if (b.dataset.go === id) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   scrollTo(0, 0);
   showMini();
 }
@@ -78,24 +93,26 @@ function togglePin(w) {
   renderHome();
 }
 
-function options(w) {
+/** Opções do treino. No cartão pequeno, incluem o Editar, que no grande já está à vista. */
+function options(w, small) {
+  const item = (textContent, run, className = 'btn') => el('button', { className, textContent, onclick: () => { openMenu = null; run(w); } });
   const box = el('div', { className: 'row opts', hidden: openMenu !== w.id },
-    el('button', { className: 'btn', textContent: 'Duplicar', onclick: () => { openMenu = null; duplicate(w); } }),
-    el('button', { className: 'btn', textContent: w.pin ? 'Desafixar' : 'Fixar', onclick: () => { openMenu = null; togglePin(w); } }),
-    el('button', { className: 'btn danger', textContent: 'Excluir', onclick: () => { openMenu = null; removeWorkout(w); } }));
+    ...(small ? [item('Editar', openEditor)] : []),
+    item('Duplicar', duplicate),
+    item(w.pin ? 'Desafixar' : 'Fixar', togglePin),
+    item('Excluir', removeWorkout, `btn${small ? ' danger' : ''}`));
   box.id = `op-${w.id}`;
   return box;
 }
 
-function moreButton(w) {
-  const more = el('button', { className: 'btn', textContent: 'Mais' });
-  more.setAttribute('aria-label', `Mais opções de ${w.name}`);
+function moreButton(w, className) {
+  const more = iconButton('mais', `Mais opções de ${w.name}`, `dots ${className}`);
   more.setAttribute('aria-expanded', openMenu === w.id);
   more.setAttribute('aria-controls', `op-${w.id}`);
   more.onclick = () => {
     openMenu = openMenu === w.id ? null : w.id;
-    document.querySelectorAll('#list .opts').forEach((o) => { o.hidden = o.id !== `op-${openMenu}`; });
-    document.querySelectorAll('#list [aria-expanded]').forEach((x) => x.setAttribute('aria-expanded', x === more && openMenu === w.id));
+    document.querySelectorAll('#home .opts').forEach((o) => { o.hidden = o.id !== `op-${openMenu}`; });
+    document.querySelectorAll('#home [aria-expanded]').forEach((x) => x.setAttribute('aria-expanded', x === more && openMenu === w.id));
   };
   return more;
 }
@@ -107,29 +124,50 @@ function renderPicker() {
     strip(bar, phases);
     const { about, ...w } = m;
     return el('li', {}, el('button', { className: 'model', onclick: () => openEditor({ ...structuredClone(w), id: uid() }, true) },
-      el('span', { className: 'head' }, el('b', { textContent: m.name }), el('span', { textContent: fmt(totalOf(phases)) })),
-      el('span', { className: 'about', textContent: about }), bar, el('span', { className: 'sum', textContent: summary(m) })));
+      el('span', { className: 'head' }, el('b', { textContent: m.name }), el('span', { className: 'num', textContent: fmt(totalOf(phases)) })),
+      el('span', { className: 'about', textContent: about }), bar));
   }));
   show('picker');
 }
 
+/** O primeiro da lista, fixado ou não, ganha o cartão grande. */
+function heroCard(w) {
+  const phases = buildPhases(w);
+  const bar = el('div', { className: 'strip' });
+  strip(bar, phases);
+  const pill = (textContent) => el('span', { textContent });
+  return [
+    el('div', { className: 'pills' }, pill(fmt(totalOf(phases))), ...(w.repeats > 1 ? [pill(`${w.repeats} voltas`)] : []), ...(w.pin ? [pill('Fixado')] : []), moreButton(w, 'light')),
+    el('h2', { textContent: w.name }),
+    bar,
+    el('p', { className: 'sum', textContent: summary(w) }),
+    el('div', { className: 'row' },
+      el('button', { className: 'btn start', textContent: 'Começar', onclick: (e) => begin(w, e.currentTarget) }),
+      el('button', { className: 'btn edit', textContent: 'Editar', onclick: () => openEditor(w) })),
+    options(w),
+  ];
+}
+
+function smallCard(w) {
+  const phases = buildPhases(w);
+  const bar = el('div', { className: 'strip' });
+  strip(bar, phases);
+  const sub = [w.repeats > 1 ? `${w.repeats} voltas` : '1 volta', ...(w.pin ? ['fixado'] : [])].join(', ');
+  return el('li', {},
+    el('div', { className: 'head' },
+      el('div', {}, el('b', { textContent: w.name }), el('small', { textContent: sub })),
+      el('span', { className: 'num', textContent: fmt(totalOf(phases)) }),
+      iconButton('play', `Começar ${w.name}`, 'light', (e) => begin(w, e.currentTarget)),
+      moreButton(w, '')),
+    bar,
+    options(w, true));
+}
+
 function renderHome() {
+  const [first, ...rest] = pinnedFirst(workouts);
   $('empty').hidden = workouts.length > 0;
-  $('list').replaceChildren(...pinnedFirst(workouts).map((w) => {
-    const phases = buildPhases(w);
-    const bar = el('div', { className: 'strip' });
-    strip(bar, phases);
-    return el('li', {},
-      el('div', { className: 'head' }, el('b', { textContent: w.name }), el('span', { textContent: fmt(totalOf(phases)) })),
-      ...(w.pin ? [el('p', { className: 'pin', textContent: 'Fixado no topo' })] : []),
-      bar,
-      el('p', { className: 'sum', textContent: summary(w) }),
-      el('div', { className: 'row' },
-        el('button', { className: 'btn dark', textContent: 'Começar', onclick: (e) => begin(w, e.target) }),
-        el('button', { className: 'btn', textContent: 'Editar', onclick: () => openEditor(w) }),
-        moreButton(w)),
-      options(w));
-  }));
+  $('hero').replaceChildren(...(first ? heroCard(first) : []));
+  $('list').replaceChildren(...rest.map(smallCard));
   const s = run ? null : savedSession();
   $('resume').hidden = !s;
   if (s) {
@@ -138,14 +176,27 @@ function renderHome() {
     $('resume-end').hidden = !s.ended;
     $('resume-yes').hidden = s.old; // horas depois, continuar somaria o tempo em que o app ficou fechado
   }
-  renderMonth();
+  refresh();
   show('home');
 }
 
-function renderMonth() {
+/** Semana de segunda a domingo, com os dias em que houve treino. */
+function renderWeek() {
   const now = new Date();
-  $('month-name').textContent = monthName(now.getFullYear(), now.getMonth());
-  $('month-count').textContent = countText(monthSummary(logs, now.getFullYear(), now.getMonth()).count);
+  const ran = new Set(logs.map((i) => new Date(i.start).toDateString()));
+  $('week').replaceChildren(...['S', 'T', 'Q', 'Q', 'S', 'S', 'D'].map((letter, i) => {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7) + i);
+    const on = ran.has(d.toDateString());
+    const today = d.toDateString() === now.toDateString();
+    const day = el('p', { className: `${on ? 'on' : ''}${today ? ' today' : ''}` },
+      el('small', { textContent: letter }), el('b', { textContent: d.getDate() }), el('i', {}, ...(on ? [icon('ok')] : [])));
+    day.setAttribute('role', 'img');
+    day.setAttribute('aria-label', `${d.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric' })}${today ? ', hoje' : ''}${on ? ', treino feito' : ''}`);
+    return day;
+  }));
+}
+
+function renderSaved() {
   const waiting = logs.some((i) => !i.up);
   $('month-where').textContent = !account ? 'Salvo só neste aparelho'
     : waiting || removed.length ? 'Falta enviar para a sua conta' : 'Salvo na sua conta';
@@ -190,19 +241,31 @@ function record({ w, startedAt, done, completed, id, track, atEnd }, plannedOnly
 }
 
 function openLog(y, m) {
+  openItem = null;
   renderLog(y, m);
   show('log');
 }
 
+/** Tempo somado do mês, curto o bastante para um número grande. */
+function longTime(sec) {
+  const min = Math.round(sec / 60);
+  return min < 60 ? [String(min), 'min no total'] : [`${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}`, 'no total'];
+}
+let openItem = null; // corrida com os detalhes abertos
+
 function renderLog(y, m) {
   view = { y, m };
-  renderAccount();
   const s = monthSummary(logs, y, m);
   const now = new Date();
   $('log-month').textContent = monthName(y, m);
   $('log-next').disabled = y === now.getFullYear() && m === now.getMonth();
-  $('log-count').textContent = countText(s.count);
-  $('log-time').textContent = s.count ? `${fmt(s.total)} no total, ${fmt(s.running)} correndo${s.distance ? `, ${fmtKm(s.distance)} km` : ''}` : 'Nenhum treino neste mês.';
+  $('log-count').textContent = s.count;
+  $('log-count-unit').textContent = s.count === 1 ? 'treino' : 'treinos';
+  $('log-km-box').hidden = !s.distance;
+  $('log-km').textContent = (s.distance / 1000).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  $('log-total-box').hidden = !s.count;
+  [$('log-total').textContent, $('log-total-unit').textContent] = longTime(s.total);
+  $('log-time').textContent = s.count ? `${longTime(s.running)[0]}${s.running < 3570 ? ' min' : ''} correndo` : 'Nenhum treino neste mês.';
   const blanks = Array.from({ length: new Date(y, m, 1).getDay() }, () => el('span'));
   const days = Array.from({ length: new Date(y, m + 1, 0).getDate() }, (_, i) => {
     const n = s.days[i + 1] || 0;
@@ -212,7 +275,7 @@ function renderLog(y, m) {
   });
   $('log-days').replaceChildren(...['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].map((t) => el('b', { textContent: t })), ...blanks, ...days);
   $('log-list').replaceChildren(...s.items.map((it) => {
-    const del = el('button', { className: 'btn', textContent: 'Apagar' });
+    const del = el('button', { className: 'btn danger', textContent: 'Apagar' });
     del.onclick = () => {
       if (del.textContent === 'Apagar') { del.textContent = 'Apagar mesmo?'; return; }
       const gone = logs.find((x) => x.id === it.id);
@@ -223,11 +286,19 @@ function renderLog(y, m) {
       renderLog(y, m);
       sync();
     };
-    const when = new Date(it.start).toLocaleString('pt-BR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-    return el('li', {},
-      el('div', { className: 'head' }, el('b', { textContent: it.name }), el('span', { textContent: fmt(sum(it.done)) })),
-      ...(it.gps ? [el('p', { className: 'dist', textContent: gpsText(it.gps) })] : []),
-      el('div', { className: 'foot' }, el('p', { textContent: it.completed ? when : `${when}, encerrado antes do fim` }), del));
+    const start = new Date(it.start);
+    const when = start.toLocaleString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+    const { gps } = it;
+    const row = el('details', { open: openItem === it.id },
+      el('summary', {},
+        el('span', { className: 'day' }, el('span', { className: 'num', textContent: start.getDate() }), start.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '')),
+        el('span', { className: 'what' }, el('b', { textContent: it.name }), `${fmt(sum(it.done))}${gps?.moving ? `, ${fmtPace(gps.moving / (gps.m / 1000))} por km` : ''}`),
+        ...(gps ? [el('span', { className: 'num' }, fmtKm(gps.m), el('small', { textContent: ' km' }))] : [])),
+      el('div', { className: 'more' },
+        el('p', { textContent: `${cap(when)}${it.completed ? '' : '. Encerrado antes do fim'}` }),
+        ...(gps ? [el('p', { textContent: gpsText(gps) })] : []), del));
+    row.ontoggle = () => { if (row.open) openItem = it.id; else if (openItem === it.id) openItem = null; };
+    return el('li', {}, row);
   }));
 }
 /** Distância, ritmo médio em movimento e ritmo só correndo. */
@@ -242,10 +313,25 @@ function gpsText({ m, moving, by }) {
 const shift = (d) => { const t = new Date(view.y, view.m + d, 1); openLog(t.getFullYear(), t.getMonth()); };
 $('log-prev').onclick = () => shift(-1);
 $('log-next').onclick = () => shift(1);
-$('log-back').onclick = () => renderHome();
-$('open-log').onclick = $('see-log').onclick = () => { const n = new Date(); $('backup-msg').textContent = $('acc-msg').textContent = ''; reach().catch(() => {}); readRoutes(); openLog(n.getFullYear(), n.getMonth()); };
+function openThisMonth() {
+  const n = new Date();
+  openLog(n.getFullYear(), n.getMonth());
+}
+$('see-log').onclick = openThisMonth;
+const screens = {
+  home: () => renderHome(),
+  log: openThisMonth,
+  settings: () => {
+    $('backup-msg').textContent = $('acc-msg').textContent = '';
+    renderAccount();
+    reach().catch(() => {});
+    readRoutes();
+    show('settings');
+  },
+};
+document.querySelectorAll('#tabs button').forEach((b) => { b.onclick = screens[b.dataset.go]; });
 
-// As rotas são lidas ao abrir o registro: o iPhone só abre o compartilhamento direto do toque.
+// As rotas são lidas ao abrir os Ajustes: o iPhone só abre o compartilhamento direto do toque.
 let routes = [];
 const readRoutes = () => allTracks().then((all) => {
   const known = new Set(logs.map((i) => i.id));
@@ -290,7 +376,7 @@ $('import-file').onchange = async () => {
     const back = new Set(logs.map((i) => i.id));
     removed = removed.filter((i) => !back.has(i.id));
     save('apagados', removed);
-    renderLog(view.y, view.m);
+    refresh();
     sync();
     $('backup-msg').textContent = `Cópia restaurada: ${countText(logs.filter((i) => !had.has(i.id)).length)} a mais no registro.${lost ? ` Rotas que não puderam ser lidas: ${lost}.` : ''}`;
   } catch {
@@ -333,7 +419,9 @@ function renderAccount() {
 
 /** Atualiza só o que está na tela, sem mexer na rolagem. */
 function refresh() {
-  renderMonth();
+  renderWeek();
+  renderSaved();
+  renderAccount();
   if (!$('log').hidden) renderLog(view.y, view.m);
 }
 
@@ -602,12 +690,12 @@ async function testSound() {
     log.estadoSessao = session?.state ?? '-';
   }
   log.nivel = peak.toFixed(2);
-  report = `Ritmo v8 | ${Object.entries(log).map(([k, v]) => `${k}: ${v}`).join(' | ')} | instalado: ${standalone} | ${navigator.userAgent}`;
+  report = `Ritmo v9 | ${Object.entries(log).map(([k, v]) => `${k}: ${v}`).join(' | ')} | instalado: ${standalone} | ${navigator.userAgent}`;
   $('diag').textContent = report;
   $('diag-box').hidden = false;
   if (!ok || peak < 0.05) {
     needTap = true;
-    msg.textContent = 'O navegador bloqueou o som. Feche o app por completo, abra de novo e repita o teste. Se continuar, me envie o diagnóstico abaixo.';
+    msg.textContent = 'O navegador bloqueou o som. Feche o app por completo, abra de novo e repita o teste. Se continuar, me envie o diagnóstico que está em Ajustes.';
   } else {
     msg.textContent = 'O app tocou o aviso. Se você não ouviu, confira o volume, tire o iPhone do modo silencioso e teste de novo.';
   }
@@ -638,8 +726,10 @@ function letSleep() {
    O navegador só entrega posição com o app visível, por isso a tela fica acesa. */
 let watch = null;
 let gpsError = '';
+const labelGps = () => { $('gps-label').textContent = $('use-gps').checked ? 'GPS ligado' : 'GPS desligado'; };
 $('use-gps').checked = load('gps', true);
-$('use-gps').onchange = () => save('gps', $('use-gps').checked);
+$('use-gps').onchange = () => { save('gps', $('use-gps').checked); labelGps(); };
+labelGps();
 
 function watchGps() {
   stopGps();
@@ -730,6 +820,8 @@ function savedSession() {
 function begin(w, button) {
   if (run && button.textContent !== 'Encerrar o atual?') {
     button.textContent = 'Encerrar o atual?';
+    button.removeAttribute('aria-label');
+    button.classList.add('ask');
     return;
   }
   endRun();
@@ -770,6 +862,7 @@ async function start(w, saved) {
     run.anchor = Date.now() + LEAD * 1000;
     keepAwake();
   } else {
+    draw(); // não deixa o cartão vazio enquanto o som carrega
     await audio;
     if (run !== mine) return;
   }
@@ -826,8 +919,9 @@ function draw() {
     if (!first) { void player.offsetWidth; player.classList.add('flash'); }
   }
   const clock = extra ? `+${fmt(Math.floor(pos - run.total))}` : fmt(Math.ceil(lead ? -pos : p.end - pos));
-  $('clock').textContent = clock;
-  $('clock').classList.toggle('long', clock.length > 4);
+  setClock(clock);
+  // O cartão escurece de cima para baixo conforme o bloco passa.
+  $('level').style.transform = `scaleY(${p ? (pos - p.start) / p.dur : 0})`;
   $('left').textContent = extra ? `Total ${fmt(sum(run.done))}` : `Faltam ${fmt(Math.ceil(run.total - Math.max(0, pos)))}`;
   $('head').style.width = `${Math.min(1, Math.max(0, pos / run.total)) * 100}%`;
   $('pause').textContent = run.paused ? 'Continuar' : 'Pausar';
@@ -838,6 +932,11 @@ function draw() {
   $('mini-clock').textContent = clock;
   $('warn').textContent = soundOff() ? 'Som interrompido. Toque na tela para religar.'
     : wakeFailed ? 'A tela pode apagar sozinha. Desative o Bloqueio Automático nos Ajustes.' : '';
+}
+
+function setClock(text) {
+  $('clock').textContent = text;
+  $('clock').className = text.length > 5 ? 'hour' : text.length > 4 ? 'long' : '';
 }
 
 function soundOff() {
@@ -878,8 +977,9 @@ function finish(plannedOnly) {
   const player = $('player');
   player.classList.remove('locked', 'flash');
   $('phase').textContent = 'Concluído';
-  $('clock').textContent = fmt(total);
-  $('clock').classList.toggle('long', fmt(total).length > 4);
+  player.dataset.phase = 'fim';
+  $('level').style.transform = 'scaleY(0)';
+  setClock(fmt(total));
   if (item) {
     const d = new Date(item.start);
     const n = monthSummary(logs, d.getFullYear(), d.getMonth()).count;
