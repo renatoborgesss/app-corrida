@@ -108,8 +108,11 @@ export function addSpan(phases, from, to, into) {
   return into;
 }
 
+/** Metros de um treino do registro: medidos pelo GPS ou anotados à mão. */
+export const loggedMeters = (log) => log.gps?.m ?? log.m ?? 0;
+
 /** Metros de uma corrida do registro sem o aquecimento e a caminhada final. */
-export const ranMeters = (log) => Object.entries(log.gps?.by ?? {}).reduce((sum, [type, v]) => (type === 'aquecer' || type === 'desaquecer' ? sum : sum + v.m), 0);
+export const ranMeters = (log) => (log.m && log.done?.correr ? log.m : 0) + Object.entries(log.gps?.by ?? {}).reduce((sum, [type, v]) => (type === 'aquecer' || type === 'desaquecer' ? sum : sum + v.m), 0);
 
 /** Ritmo médio correndo nos últimos 30 dias, em segundos por km. Sem corridas, vale PACE. */
 export function usualPace(logs, now) {
@@ -131,16 +134,18 @@ export function monthSummary(items, year, month) {
   let total = 0;
   let running = 0;
   let distance = 0;
+  const tags = { plano: 0, extra: 0 };
   for (const i of list) {
     const d = new Date(i.start).getDate();
     days[d] = (days[d] || 0) + 1;
-    distance += i.gps?.m || 0;
+    distance += loggedMeters(i);
+    if (i.tag) tags[i.tag]++;
     for (const [type, sec] of Object.entries(i.done)) {
       total += sec;
       if (type === 'correr' || type === 'tiro') running += sec;
     }
   }
-  return { count: list.length, total, running, distance, days, items: list };
+  return { count: list.length, total, running, distance, tags, days, items: list };
 }
 
 // Os mesmos limites de firestore.rules: o que passa aqui também passa na conta.
@@ -158,12 +163,14 @@ const cleanGps = (g) => ({
 });
 
 /** Junta uma cópia ao registro atual, sem repetir treinos. */
+export const isTag = (v) => v === 'plano' || v === 'extra';
 export function mergeLogs(current, incoming) {
   if (!Array.isArray(incoming)) throw new Error('registro inválido');
   const ids = new Set(current.map((i) => i.id));
   const fresh = incoming.filter((i) => validLog(i) && !ids.has(i.id) && ids.add(i.id));
-  return [...current, ...fresh.map(({ id, start, name, done, completed, gps }) => ({
+  return [...current, ...fresh.map(({ id, start, name, done, completed, gps, tag, manual, m }) => ({
     id, start, name: name.slice(0, 40), done, completed: completed === true, ...(validGps(gps) && { gps: cleanGps(gps) }),
+    ...(isTag(tag) && { tag }), ...(manual === true && { manual, ...(m > 0 && amount(m, 1e6) && { m }) }),
   }))];
 }
 
@@ -253,10 +260,15 @@ export function copyName(name, taken) {
  * Enviado antes e ausente na conta: foi apagado em outro aparelho, então sai daqui também.
  */
 export function applyRemote(local, remote, uid) {
-  const there = new Set(remote.map((i) => i.id));
+  const there = new Map(remote.map((i) => [i.id, i]));
   const kept = local
     .filter((i) => i.up !== uid || there.has(i.id))
-    .map((i) => (there.has(i.id) ? { ...i, up: uid } : i));
+    .map((i) => {
+      const r = there.get(i.id);
+      if (!r) return i;
+      // Etiqueta mudada aqui ainda vai subir. Mudada em outro aparelho, chega por aqui.
+      return { ...i, up: uid, ...(!i.dirty && isTag(r.tag) && { tag: r.tag }) };
+    });
   const ids = new Set(kept.map((i) => i.id));
   return mergeLogs(kept, remote).map((i) => (ids.has(i.id) ? i : { ...i, up: uid }));
 }

@@ -183,3 +183,28 @@ test('ritmo de costume: só corrida, dos últimos 30 dias', () => {
   assert.equal(usualPace([log(2, 3000, 1200), log(40, 3000, 3000)], now), 400);
   assert.equal(ranMeters(log(2, 3000, 1200)), 3000);
 });
+
+test('treino extra e anotado: etiqueta, distância e total do mês', () => {
+  const start = +new Date(2026, 11, 28, 12);
+  const raw = [
+    { id: 'a', start, name: 'Esteira', done: { correr: 1800 }, completed: true, tag: 'extra', manual: true, m: 5000 },
+    { id: 'b', start: start + 1, name: 'Plano', done: { correr: 600 }, completed: true, tag: 'plano' },
+    { id: 'c', start: start + 2, name: 'Antigo', done: { correr: 600 }, completed: true },
+    { id: 'd', start: start + 3, name: 'Ruim', done: { correr: 600 }, completed: true, tag: 'x', manual: 'sim', m: -4 },
+  ];
+  const logs = mergeLogs([], raw);
+  assert.deepEqual(logs.find((l) => l.id === 'a'), raw[0]);
+  const bad = logs.find((l) => l.id === 'd');
+  assert.ok(!('tag' in bad) && !('manual' in bad) && !('m' in bad));
+  const s = monthSummary(logs, 2026, 11);
+  assert.deepEqual([s.count, s.distance, s.tags], [4, 5000, { plano: 1, extra: 1 }]);
+  assert.equal(ranMeters(raw[0]), 5000);
+  assert.equal(ranMeters({ ...raw[0], done: { caminhar: 1800 } }), 0);
+});
+
+test('etiqueta muda entre aparelhos sem passar por cima da que falta subir', () => {
+  const log = { id: 'a', start: 1, name: 'x', done: { correr: 600 }, completed: true, up: 'u', tag: 'extra' };
+  const remote = [{ ...log, tag: 'plano' }];
+  assert.equal(applyRemote([log], remote, 'u')[0].tag, 'plano');
+  assert.equal(applyRemote([{ ...log, dirty: true }], remote, 'u')[0].tag, 'extra');
+});

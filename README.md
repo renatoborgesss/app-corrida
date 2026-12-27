@@ -16,9 +16,15 @@ PWA para montar treinos de corrida, caminhada e tiro, com avisos por voz e bipe 
 
 ## Registro de treinos
 
-Fica primeiro em `localStorage`, na chave `registros`, e vai para a conta de quem entrou com Google. Formato: `{ v: 1, items: [{ id, start, name, done, completed, gps? }] }`. `done` traz os segundos feitos por tipo de bloco. Treinos com menos de 1 minuto não entram.
+Fica primeiro em `localStorage`, na chave `registros`, e vai para a conta de quem entrou com Google. Formato: `{ v: 1, items: [{ id, start, name, done, completed, gps?, tag?, manual?, m? }] }`. `done` traz os segundos feitos por tipo de bloco. Treinos com menos de 1 minuto não entram.
 
 `gps` é o resumo `{ m, moving, by }`: metros, segundos em movimento e, por tipo de bloco, metros e segundos. Os limites de `core.js` e de `firestore.rules` precisam ser iguais.
+
+`tag` é `plano` ou `extra`. Só existe se havia um plano em andamento no dia, e treinos antigos continuam sem ela. `manual` marca o treino anotado à mão, e `m` são os metros informados nele. `dirty` existe só no aparelho: etiqueta mudada que ainda vai subir. Se um extra cai num dia com treino do plano, a tela Treinos pergunta se ele conta. Extra de 45 minutos ou mais na véspera de um treino do plano faz o app sugerir descanso (`restAdvice`, em `plans.js`).
+
+Treino do plano com o dia vencido e sem marca de feito aparece como Não feito (`isMissed`). Dias de plano pausado não contam: ao retomar, eles recebem `away`. Marcar depois grava o meio-dia do dia previsto (`markTime`).
+
+Corrida livre é um treino com `free: true` e um bloco aberto (`OPEN`): só começa e finaliza.
 
 ## Fim do treino
 

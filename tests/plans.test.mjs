@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { GOALS, goalOf, ladder, minWeeks, createPlan, inOrder, noRest, addDays, daysBetween, weekday, stamp, sessionOn, nextAfter, score, history, safeItem, late, moveItem, skipItems, comeBack, changeDays, endDay, isActive, isFinished, editItem, resetItem, original, safeMeters } from '../plans.js';
+import { GOALS, goalOf, ladder, minWeeks, createPlan, inOrder, noRest, addDays, daysBetween, weekday, stamp, sessionOn, nextAfter, score, history, safeItem, late, moveItem, skipItems, comeBack, changeDays, endDay, isActive, isFinished, editItem, resetItem, original, safeMeters, restAdvice, lighter, isMissed, resume, markTime } from '../plans.js';
 import { validProgram, cleanProgram, progress } from '../programs.js';
 import { metersIn, buildPhases, totalOf } from '../core.js';
 
@@ -291,4 +291,44 @@ test('voltar de uma parada mantém as edições futuras e não usa a edição co
       assert.deepEqual(flat(r).map((i) => shapeOf(original(i))), flat(plain).map(shapeOf));
     }
   }
+});
+
+test('extra longo na véspera sugere descanso; curto, do plano ou longe do treino, não', () => {
+  const p = make();
+  const item = p.weeks[0].items[0]; // terça, 29/12
+  const extra = (o = {}) => ({ id: 'x', start: ms(MON), tag: 'extra', done: { correr: 3600 }, ...o });
+  const r = restAdvice(p, [extra()], MON);
+  assert.deepEqual([r.item.id, r.free], [item.id, '2026-12-30']);
+  assert.equal(restAdvice(p, [extra()], item.day).item.id, item.id);
+  assert.equal(restAdvice(p, [extra({ done: { correr: 1200 } })], MON), null);
+  assert.equal(restAdvice(p, [extra({ tag: 'plano' })], MON), null);
+  assert.equal(restAdvice(p, [extra({ start: ms('2026-12-27') })], MON), null);
+  assert.equal(restAdvice({ ...p, ...skipItems(p, [item.id]) }, [extra()], MON), null);
+  assert.equal(metersIn(lighter(item)), 1500);
+  assert.ok(validProgram({ ...p, ...editItem(p, item.id, lighter(item)) }));
+  const timed = { ...item, repeats: 1, blocks: [{ type: 'correr', dur: 300 }, { type: 'caminhar', dur: 60 }] };
+  assert.deepEqual(lighter(timed).blocks.map((b) => b.dur), [180, 60]);
+});
+
+test('não feito: só depois do dia, e marcar, remarcar ou pausar desfaz', () => {
+  const p = make();
+  const [a, b] = p.weeks[0].items; // 29 e 31/12
+  assert.deepEqual(['2026-12-29', '2026-12-30', '2027-02-01'].map((d) => isMissed(p, a, d)), [false, true, true]);
+  assert.ok(isMissed({ ...p, ...skipItems(p, [a.id]) }, { ...a, skip: true }, '2026-12-30'));
+  assert.deepEqual(score(p, '2026-12-30'), { count: 0, due: 1, pct: 0 });
+  const at = markTime(a, ms('2027-01-05'));
+  assert.equal(stamp(at), a.day);
+  const done = { ...p, done: { [a.id]: at } };
+  assert.ok(!isMissed(done, a, '2026-12-30'));
+  assert.equal(late(done, [], '2026-12-30'), null);
+  assert.equal(score(done, '2026-12-30').pct, 100);
+  assert.equal(markTime(a, ms(a.day)), ms(a.day));
+  const moved = { ...p, ...moveItem(p, a.id, '2026-12-30') };
+  assert.ok(!isMissed(moved, moved.weeks[0].items.find((i) => i.id === a.id), '2026-12-30'));
+  const paused = { ...p, plan: { ...p.plan, paused: ms('2026-12-30') } };
+  assert.deepEqual([a, b].map((i) => isMissed(paused, i, '2027-01-01')), [true, false]);
+  const back = { ...paused, ...resume(paused, '2027-01-01') };
+  assert.ok(!back.plan.paused && validProgram(back));
+  assert.deepEqual(cleanProgram(back), back);
+  assert.deepEqual(back.weeks[0].items.map((i) => isMissed(back, i, '2027-01-08')), [true, false, true]);
 });

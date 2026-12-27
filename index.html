@@ -52,6 +52,7 @@
   </div>
   <p id="test-msg" role="status"></p>
   <button id="prog-row" class="card"></button>
+  <button id="extra-row" class="card"><span><b id="extra-name"></b><small id="extra-text"></small></span><svg><use href="#i-vai"/></svg></button>
   <ul id="list" class="cards"></ul>
   <div id="notice" role="status"></div>
 </main>
@@ -74,6 +75,28 @@
   <label class="field">Nome<input id="km-name" maxlength="40" autocomplete="off" placeholder="Correr"></label>
   <button id="km-save" class="btn go">Salvar treino</button>
   <button id="km-reset" class="btn" hidden>Voltar ao treino do plano</button>
+</main>
+
+<main id="extra" class="page" hidden>
+  <header><button id="extra-back" type="button" class="btn light round" aria-label="Voltar"><svg><use href="#i-volta"/></svg></button><h1>Treino extra</h1></header>
+  <p id="extra-hint" class="hint"></p>
+  <button id="free" class="btn go">Corrida livre</button>
+  <p class="hint">Só começar e finalizar. Com o GPS ligado, o app avisa a cada quilômetro.</p>
+  <button id="extra-note" class="btn">Já corri sem o app, quero anotar</button>
+  <section id="extra-saved"><h2>Ou um treino salvo</h2><ul id="extra-list" class="cards choices"></ul></section>
+</main>
+
+<main id="manual" class="page" hidden>
+  <form id="man-form" novalidate>
+    <header><button id="man-back" type="button" class="btn light round" aria-label="Voltar"><svg><use href="#i-volta"/></svg></button><h1>Anotar treino</h1></header>
+    <label class="field">Dia<input id="man-day" type="date"></label>
+    <div class="field" role="group" aria-labelledby="man-type-label"><span id="man-type-label">Tipo</span><div id="man-type" class="chips"></div></div>
+    <div class="pair"><label class="field">Horas<input id="man-h" inputmode="numeric" maxlength="2" autocomplete="off" placeholder="0"></label><label class="field">Minutos<input id="man-min" inputmode="numeric" maxlength="3" autocomplete="off" placeholder="0"></label></div>
+    <label class="field">Distância em km, se souber<input id="man-km" inputmode="decimal" maxlength="6" autocomplete="off" placeholder="Ex.: 5,2"></label>
+    <label class="field">Nome<input id="man-name" maxlength="40" autocomplete="off"></label>
+    <p id="man-err" role="alert"></p>
+    <button class="btn go">Salvar no Registro</button>
+  </form>
 </main>
 
 <main id="planner" class="page" hidden>
@@ -150,7 +173,7 @@
 </main>
 
 <main id="log" class="page" hidden>
-  <header><h1>Registro</h1></header>
+  <header><h1>Registro</h1><button id="log-add" class="btn light"><svg><use href="#i-novo"/></svg>Adicionar</button></header>
   <div class="monthnav"><button id="log-prev" class="btn round" aria-label="Mês anterior"><svg><use href="#i-volta"/></svg></button><h2 id="log-month" aria-live="polite"></h2><button id="log-next" class="btn round" aria-label="Próximo mês"><svg><use href="#i-vai"/></svg></button></div>
   <div class="stats">
     <p class="stat main"><b id="log-count"></b> <span id="log-count-unit"></span></p>
@@ -198,7 +221,7 @@
     <p>No iPhone, abra no Safari, toque em Compartilhar e em “Adicionar à Tela de Início”. No Android, abra o menu do Chrome e toque em “Instalar app”.</p>
     <p>Instale antes de começar a registrar: o app instalado guarda os dados separado do navegador, e o Safari pode apagar os dados de um site que você fica dias sem abrir.</p>
   </section>
-  <p id="version">Versão 15</p>
+  <p id="version">Versão 16</p>
 </main>
 
 <button id="mini" hidden><span><b id="mini-phase"></b><small id="mini-next">Voltar ao timer</small></span><span id="mini-clock"></span></button>

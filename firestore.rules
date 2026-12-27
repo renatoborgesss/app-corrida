@@ -34,13 +34,16 @@ service cloud.firestore {
           && validPart(g.by.get('desaquecer', none));
       }
       function valid(d) {
-        return d.keys().hasOnly(['start', 'name', 'done', 'completed', 'gps'])
+        return d.keys().hasOnly(['start', 'name', 'done', 'completed', 'gps', 'tag', 'manual', 'm'])
           && d.keys().hasAll(['start', 'name', 'done', 'completed'])
           && d.start is int && d.start > 0 && d.start < 4102444800000
           && d.name is string && d.name.size() <= 40
           && validDone(d.done)
           && d.completed is bool
-          && (!('gps' in d) || validGps(d.gps));
+          && (!('gps' in d) || validGps(d.gps))
+          && d.get('tag', 'plano') in ['plano', 'extra']
+          // Treino anotado à mão: `m` são os metros que a pessoa informou.
+          && d.get('manual', true) == true && amount(d.get('m', 0), 1000000);
       }
       function validId(id) {
         return id.matches('[A-Za-z0-9_-]{1,64}');

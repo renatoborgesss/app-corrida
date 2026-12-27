@@ -68,7 +68,7 @@ const validOrig = (o) => isMap(o) && validWorkout({ ...o, id: 'orig' });
 
 /** Só o programa em si. Marcas de treinos que não existem mais caem. */
 export function cleanProgram({ id, name, weeks, done, plan }) {
-  const dated = ({ day, kind, skip, orig }) => (plan ? { day, kind: String(kind ?? 'leve').slice(0, 10), ...(skip === true && { skip }), ...(validOrig(orig) && { orig: content(orig) }) } : {});
+  const dated = ({ day, kind, skip, away, orig }) => (plan ? { day, kind: String(kind ?? 'leve').slice(0, 10), ...(skip === true && { skip }), ...(away === true && { away }), ...(validOrig(orig) && { orig: content(orig) }) } : {});
   const clean = weeks.map(({ items }) => ({ items: items.map((s) => { const { pin, ...rest } = cleanWorkout(s); return { ...rest, ...dated(s) }; }) }));
   const ids = new Set(clean.flatMap((w) => w.items.map((s) => s.id)));
   return {

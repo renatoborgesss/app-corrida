@@ -1,8 +1,8 @@
-import { LEAD, TYPES, buildPhases, buildCues, totalOf, phaseAt, fmt, addSpan, openEnded, monthSummary, mergeLogs, mergeWorkouts, cleanWorkout, placeWorkouts, unsentWorkout, applyWorkouts, pinnedFirst, copyName, MODELS, applyRemote, metersIn, kmText, ranMeters, usualPace, distanceCues, MAX_KM } from './core.js';
+import { LEAD, TYPES, buildPhases, buildCues, totalOf, phaseAt, fmt, addSpan, openEnded, monthSummary, mergeLogs, mergeWorkouts, cleanWorkout, placeWorkouts, unsentWorkout, applyWorkouts, pinnedFirst, copyName, MODELS, applyRemote, metersIn, kmText, ranMeters, usualPace, distanceCues, MAX_KM, OPEN, loggedMeters } from './core.js';
 import { createTrack, fmtKm, fmtPace, cleanPoints, packPoints, unpackPoints, GAP } from './gps.js';
 import { drawRoute, gpx } from './map.js';
 import { PROGRAMS, MAX_WEEKS, MAX_SESSIONS, fromModel, validProgram, cleanProgram, progress } from './programs.js';
-import { GOALS, goalOf, goalBefore, goalAfter, minWeeks, createPlan, noRest, stamp, addDays, weekday, isFinished, isActive, endDay, sessionOn, nextAfter, score, safeItem, safeMeters, editItem, resetItem, original, autoName, late, moveItem, skipItems, comeBack, changeDays, inOrder } from './plans.js';
+import { GOALS, goalOf, goalBefore, goalAfter, minWeeks, createPlan, noRest, stamp, addDays, weekday, isFinished, isActive, endDay, sessionOn, nextAfter, score, safeItem, safeMeters, isMissed, resume, markTime, restAdvice, lighter, editItem, resetItem, original, autoName, late, moveItem, skipItems, comeBack, changeDays, inOrder } from './plans.js';
 import { saveTrack, loadTrack, allTracks, dropTrack } from './tracks.js';
 import { connect } from './cloud.js';
 
@@ -65,7 +65,7 @@ function summary(w) {
 }
 
 function show(id) {
-  for (const s of ['home', 'picker', 'distance', 'planner', 'editor', 'day', 'programs', 'program', 'progedit', 'log', 'settings', 'player']) $(s).hidden = s !== id;
+  for (const s of ['home', 'picker', 'distance', 'extra', 'manual', 'planner', 'editor', 'day', 'programs', 'program', 'progedit', 'log', 'settings', 'player']) $(s).hidden = s !== id;
   document.body.classList.toggle('tabbed', ['home', 'log', 'settings'].includes(id));
   document.querySelectorAll('#tabs button').forEach((b) => { if (b.dataset.go === id) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   scrollTo(0, 0);
@@ -204,6 +204,8 @@ function smallCard(w) {
 function renderList() {
   const plan = followedPlan();
   renderAsk(plan);
+  $('extra-text').textContent = followed() ? 'Corrida livre ou um treino salvo, além do plano' : 'Corrida livre: só começar e finalizar';
+  $('extra-name').textContent = followed() ? 'Treino extra' : 'Correr sem plano';
   const today = plan || ranToday() ? null : planOf(new Date());
   // O treino de hoje, se houver, vai para o cartão grande.
   const order = pinnedFirst(workouts);
@@ -232,15 +234,17 @@ function renderHome() {
 /** Semana de segunda a domingo, com os dias em que houve treino e os planejados. Tocar em um dia planeja. */
 function renderWeek() {
   const now = new Date();
-  const ran = new Set(logs.map((i) => new Date(i.start).toDateString()));
+  const p = followedPlan();
+  const ran = new Set([...logs.map((i) => i.start), ...Object.values(p?.done ?? {})].map((at) => new Date(at).toDateString()));
   $('week').replaceChildren(...['S', 'T', 'Q', 'Q', 'S', 'S', 'D'].map((letter, i) => {
     const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7) + i);
     const on = ran.has(d.toDateString());
     const today = d.toDateString() === now.toDateString();
-    const plan = stamp(d) < stamp(now) && followedPlan() ? null : planOf(d);
-    const day = el('button', { className: `${on ? 'on' : plan ? 'planned' : ''}${today ? ' today' : ''}`, onclick: () => openDay(d) },
-      el('small', { textContent: letter }), el('b', { textContent: d.getDate() }), el('i', {}, ...(on ? [icon('ok')] : [])));
-    day.setAttribute('aria-label', `${d.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric' })}${today ? ', hoje' : ''}${on ? ', treino feito' : ''}${plan ? `, planejado: ${plan.w.name}` : ''}. Planejar`);
+    const plan = stamp(d) < stamp(now) && p ? null : planOf(d);
+    const miss = !on && p?.weeks.flatMap((w) => w.items).find((x) => x.day === stamp(d) && isMissed(p, x, stamp(now)));
+    const day = el('button', { className: `${on ? 'on' : miss ? 'missed' : plan ? 'planned' : ''}${today ? ' today' : ''}`, onclick: () => (miss ? openProgram(p.id, miss.id) : openDay(d)) },
+      el('small', { textContent: letter }), el('b', { textContent: d.getDate() }), el('i', {}, ...(on || miss ? [icon(on ? 'ok' : 'fecha')] : [])));
+    day.setAttribute('aria-label', `${d.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric' })}${today ? ', hoje' : ''}${on ? ', treino feito' : ''}${plan ? `, planejado: ${plan.w.name}` : ''}${miss ? `, não feito: ${miss.name}. Abrir no plano` : '. Planejar'}`);
     return day;
   }));
   $('week-msg').hidden = Object.values(prefs.days ?? {}).some(Boolean);
@@ -316,6 +320,8 @@ const changeProgram = (id, change) => {
   savePrograms();
 };
 function markSession(id, session, at) {
+  const old = programs.find((p) => p.id === id)?.done[session];
+  tagLog(at || old, at ? 'plano' : 'extra');
   changeProgram(id, ({ done: { [session]: old, ...done } }) => ({ done: at ? { ...done, [session]: at } : done }));
 }
 
@@ -401,16 +407,18 @@ function renderProgram() {
       const phases = buildPhases(item);
       const bar = el('div', { className: 'strip' });
       strip(bar, phases);
-      const when = item.day ? el('small', { textContent: `${dayText(item.day)}${item.orig ? ', editado' : ''}${item.skip && !done ? ', não feito' : ''}` }) : '';
-      const box = el('details', { className: `card session${done ? ' done' : next ? ' next' : item.skip ? ' skip' : ''}`, open: item.id === openSession || (next && !openSession) },
-        el('summary', {}, el('i', {}, ...(done ? [icon('ok')] : [])),
+      const missed = isMissed(p, item, today());
+      const state = done ? '' : missed ? '. Não feito' : item.away ? '. Plano pausado' : item.skip ? '. Descanso' : '';
+      const when = item.day ? el('small', { textContent: `${dayText(item.day)}${item.orig ? ', editado' : ''}${state}` }) : '';
+      const box = el('details', { className: `card session${done ? ' done' : missed ? ' missed' : next ? ' next' : item.skip ? ' skip' : ''}`, open: item.id === openSession || (next && !openSession) },
+        el('summary', {}, el('i', {}, ...(done || missed ? [icon(done ? 'ok' : 'fecha')] : [])),
           el('span', {}, el('b', { textContent: item.name }), when), el('span', { className: 'num', textContent: p.plan ? minutes(item) : sizeText(item) })),
         el('div', { className: 'more' }, bar, el('p', { textContent: summary(item) }),
           ...(item.orig ? [el('p', { textContent: `Editado por você. O plano previa: ${lower(summary(original(item)))}. ${done ? '' : overText(p, item)}` })] : []),
           el('div', { className: 'row' },
           el('button', { className: 'btn light', textContent: 'Começar', onclick: (e) => begin(playable(p, item), e.currentTarget) }),
             ...(done || !canEdit ? [] : [el('button', { className: 'btn', textContent: 'Editar', onclick: () => editSession(p.id, item) })])),
-          el('button', { className: 'btn mark', textContent: done ? 'Desmarcar' : 'Marcar como feito', onclick: () => { markSession(p.id, item.id, done ? 0 : Date.now()); renderProgram(); sync(); } })));
+          el('button', { className: 'btn mark', textContent: done ? 'Desmarcar' : 'Marcar como feito', onclick: () => { markSession(p.id, item.id, done ? 0 : markTime(item, Date.now())); renderProgram(); sync(); } })));
       box.dataset.session = item.id;
       return box;
     });
@@ -478,7 +486,7 @@ function planHero(p) {
   const text = (textContent) => el('p', { className: 'sum', textContent });
   const go = (textContent, onclick) => el('button', { className: 'btn start', textContent, onclick });
   if (isFinished(p)) {
-    const m = logs.filter((l) => stamp(l.start) >= p.plan.start).reduce((a, l) => a + (l.gps?.m ?? 0), 0);
+    const m = logs.filter((l) => stamp(l.start) >= p.plan.start).reduce((a, l) => a + loggedMeters(l), 0);
     const after = goalAfter(p.plan.goal);
     return [title('Plano concluído'), text(`${p.name}: ${countText(score(p, today()).count)}${m ? `, ${fmtKm(m)} km no total` : ''}.${after ? ` O próximo objetivo é ${after.name}.` : ''}`),
       heroButtons(go(after ? 'Próximo' : 'Planos', () => (after ? openPlanner(after) : renderPrograms())), openThis(p))];
@@ -511,24 +519,43 @@ function renderAsk(p) {
   };
   box.hidden = true;
   const asked = pending && programs.find((x) => x.id === pending.program);
-  if (pending && !asked) { pending = null; localStorage.removeItem('pergunta'); }
-  if (asked) {
-    const { session, at, name, missing } = pending;
-    const answer = (yes) => () => { if (yes) markSession(asked.id, session, at); pending = null; localStorage.removeItem('pergunta'); };
+  const stale = pending?.extra && asked?.done[pending.session];
+  if (pending && (!asked || stale)) { pending = null; localStorage.removeItem('pergunta'); }
+  if (pending) {
+    const { session, at, name, missing, extra } = pending;
+    const answer = (yes) => () => { if (yes) markSession(asked.id, session, at); else tagLog(at, 'extra'); pending = null; localStorage.removeItem('pergunta'); };
+    if (extra) {
+      const own = stamp(at) === today() ? 'treino de hoje' : `treino de ${dayText(stamp(at))}`;
+      fill(`Conta como o ${own} ou foi a mais?`, `Você fez “${name}”, e o plano tem ${extra} no mesmo dia.`, [['Foi a mais', answer(false)], [`Conta como o ${own}`, answer(true)]]);
+      return;
+    }
     fill('Esse treino conta como feito?', `${name}${missing ? `: faltaram ${fmtKm(missing)} km, pela medida do GPS.` : ' terminou antes do fim.'}`, [['Contar como feito', answer(true)], ['Não contar', answer(false)]]);
     return;
   }
   const l = p && late(p, logs, today());
-  if (!l) return;
+  if (!l) {
+    const r = p && restAdvice(p, logs, today());
+    if (!r || load('descanso', '') === r.log.id) return;
+    const { item, free, log } = r;
+    const seen = (fn) => () => { save('descanso', log.id); if (fn) changeProgram(p.id, fn); };
+    const when = longDay(item.day);
+    fill('Que tal descansar?', `Seu treino extra durou ${longTime(sum(log.done)).join(' ').replace(' no total', '')}. ${cap(when)} o plano tem ${item.name}. Descansar ou fazer mais leve ajuda a evitar lesão.`, [
+      free ? [`Passar para ${dayText(free)}`, seen((x) => moveItem(x, item.id, free))] : ['Descansar', seen((x) => skipItems(x, [item.id]))],
+      ['Fazer pela metade', seen((x) => editItem(x, item.id, lighter(item)))],
+      ['Manter como está', seen()],
+    ]);
+    return;
+  }
   const change = (fn) => () => changeProgram(p.id, fn);
+  const did = (item) => ['Marcar como feito', () => markSession(p.id, item.id, markTime(item, Date.now()))];
   const next = l.kind === 'back' && comeBack(p, l, logs, today(), newId, pace());
   if (l.kind === 'move') {
-    fill('Você perdeu um treino', `${l.item.name}, de ${longDay(l.item.day)}. Quer passar para outro dia livre da semana?`,
-      [...l.free.map((day) => [cap(day === today() ? 'hoje' : dayText(day)), change((x) => moveItem(x, l.item.id, day))]), ['Seguir sem ele', change((x) => skipItems(x, [l.item.id]))]]);
+    fill(l.item.away ? 'Um treino ficou na pausa' : 'Você perdeu um treino', `${l.item.name}, de ${longDay(l.item.day)}. Quer passar para outro dia livre da semana?`,
+      [...l.free.map((day) => [cap(day === today() ? 'hoje' : dayText(day)), change((x) => moveItem(x, l.item.id, day))]), did(l.item), ['Seguir sem ele', change((x) => skipItems(x, [l.item.id]))]]);
   } else if (l.kind === 'drop') {
     const one = l.items.length === 1;
     fill(one ? 'Você perdeu um treino' : `Você perdeu ${l.items.length} treinos`, `${one ? 'Ele não cabe' : 'Eles não cabem'} mais na semana. O plano segue sem somar distância nos próximos dias.`,
-      [[one ? 'Seguir sem ele' : 'Seguir sem eles', change((x) => skipItems(x, l.items.map((i) => i.id)))]]);
+      [[one ? 'Seguir sem ele' : 'Seguir sem eles', change((x) => skipItems(x, l.items.map((i) => i.id)))], ...(one ? [did(l.items[0])] : [])]);
   } else if (next) {
     const end = asDate(endDay({ ...p, ...next })).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' });
     fill(`Você ficou ${l.idle} dias parado`, `A volta começa mais leve${l.again ? ', com duas semanas reduzidas' : ', com uma semana reduzida'}. O plano passa a terminar em ${end}.`,
@@ -541,7 +568,7 @@ function renderAsk(p) {
 
 function pausePlan(p) {
   const { paused, ...plan } = p.plan;
-  changeProgram(p.id, () => ({ plan: paused ? plan : { ...plan, paused: Date.now() } }));
+  changeProgram(p.id, (x) => (paused ? resume(x, today()) : { plan: { ...plan, paused: Date.now() } }));
   if (!$('program').hidden) renderProgram(); else renderHome();
   sync();
 }
@@ -574,7 +601,7 @@ function weekRange() {
   return { min, max: Math.max(goal.max, min + 2) };
 }
 const chip = (textContent, on, onclick, label) => {
-  const b = el('button', { textContent, onclick });
+  const b = el('button', { type: 'button', textContent, onclick });
   b.setAttribute('aria-pressed', on);
   if (label) b.setAttribute('aria-label', label);
   return b;
@@ -785,6 +812,28 @@ const cap = (t) => t[0].toUpperCase() + t.slice(1);
 const monthName = (y, m) => cap(new Date(y, m, 1).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }));
 const countText = (n) => `${n} ${n === 1 ? 'treino' : 'treinos'}`;
 const sum = (done) => Object.values(done).reduce((a, b) => a + b, 0);
+/** Etiqueta do treino. Os registrados antes das etiquetas são do plano se ele os marcou como feitos. */
+const tagOf = (l) => l.tag ?? (programs.some((p) => Object.values(p.done).includes(l.start)) ? 'plano' : undefined);
+/** Treino novo: do plano, ou extra se havia um plano em andamento naquele dia. */
+function tagFor(program, at) {
+  if (program) return { tag: 'plano' };
+  const p = followed();
+  const busy = p && !p.plan?.ended && progress(p).next && (!p.plan || stamp(at) >= p.plan.start || stamp(at) === today());
+  return busy ? { tag: 'extra' } : {};
+}
+function tagLog(start, tag) {
+  if (!logs.some((l) => l.start === start && l.tag !== tag)) return;
+  logs = logs.map((l) => (l.start === start ? { ...l, tag, dirty: true } : l));
+  saveLogs();
+}
+/** Extra em um dia com treino do plano ainda por fazer: só a pessoa sabe se ele conta. */
+function askExtra({ start, name, tag }) {
+  const p = followedPlan();
+  const s = tag === 'extra' && p && sessionOn(p, stamp(start));
+  if (!s || pending) return;
+  pending = { program: p.id, session: s.item.id, at: start, name, extra: s.item.name };
+  save('pergunta', pending);
+}
 const saveLogs = () => save('registros', { v: 1, items: logs });
 // Ajustes: `at` é a hora da última mudança (0 se nunca mexeu) e `up` a conta que já os tem.
 let prefs = load('ajustes', null) ?? { gps: load('gps', true), at: load('gps', null) === null ? 0 : 1 };
@@ -824,14 +873,15 @@ function record({ w, startedAt, done, completed, id, track, atEnd }, plannedOnly
   const ran = track?.metersOf('correr') ?? 0;
   const short = metersIn(w) > 0 && !w.byTime && ran < metersIn(w);
   const item = {
-    id: id ?? newId(), start: startedAt, name: w.name, completed: completed && !short,
+    id: id ?? newId(), start: startedAt, name: w.name, completed: completed && !short, ...tagFor(w.program, startedAt),
     done: Object.fromEntries(Object.entries(done).map(([k, v]) => [k, Math.min(86400, Math.round(v))])),
     ...(gps && { gps }),
   };
   logs.push(item);
   saveLogs();
-  if (w.program && completed && !short) markSession(w.program, w.session, startedAt);
-  else if (w.program && programs.find((p) => p.id === w.program)?.plan) {
+  if (!w.program) askExtra(item);
+  else if (completed && !short) markSession(w.program, w.session, startedAt);
+  else if (programs.find((p) => p.id === w.program)?.plan) {
     // Quem decide se um treino incompleto conta é a pessoa, na tela Treinos.
     pending = { program: w.program, session: w.session, at: startedAt, name: w.name, missing: short ? metersIn(w) - ran : 0 };
     save('pergunta', pending);
@@ -860,9 +910,15 @@ function longTime(sec) {
 }
 let openItem = null; // corrida com os detalhes abertos
 
+/** Quantos treinos do mês são do plano e quantos são extras. */
+function tagText({ count, tags: { plano, extra } }) {
+  const none = count - plano - extra;
+  if (none === count) return '';
+  return ` ${[plano && `${plano} do plano`, extra && `${extra} ${extra === 1 ? 'extra' : 'extras'}`, none && `${none} sem plano`].filter(Boolean).join(', ')}.`;
+}
 function renderLog(y, m) {
   view = { y, m };
-  const s = monthSummary(logs, y, m);
+  const s = monthSummary(logs.map((l) => ({ ...l, tag: tagOf(l) })), y, m);
   const now = new Date();
   $('log-month').textContent = monthName(y, m);
   $('log-next').disabled = y === now.getFullYear() && m === now.getMonth();
@@ -872,7 +928,7 @@ function renderLog(y, m) {
   $('log-km').textContent = (s.distance / 1000).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   $('log-total-box').hidden = !s.count;
   [$('log-total').textContent, $('log-total-unit').textContent] = longTime(s.total);
-  $('log-time').textContent = s.count ? `${longTime(s.running)[0]}${s.running < 3570 ? ' min' : ''} correndo` : 'Nenhum treino neste mês.';
+  $('log-time').textContent = s.count ? `${longTime(s.running)[0]}${s.running < 3570 ? ' min' : ''} correndo.${tagText(s)}` : 'Nenhum treino neste mês.';
   const blanks = Array.from({ length: new Date(y, m, 1).getDay() }, () => el('span'));
   const days = Array.from({ length: new Date(y, m + 1, 0).getDate() }, (_, i) => {
     const n = s.days[i + 1] || 0;
@@ -905,11 +961,13 @@ function renderLog(y, m) {
         ['Manter como feito', () => {}],
       ], false);
     };
-    const start = new Date(it.start);
-    const when = start.toLocaleString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
     const { gps } = it;
+    const start = new Date(it.start);
+    const when = start.toLocaleString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', ...(!it.manual && { hour: '2-digit', minute: '2-digit' }) });
+    const meters = loggedMeters(it);
+    const secs = gps ? gps.moving : sum(it.done);
     const more = el('div', { className: 'more', id: `corrida-${it.id}`, hidden: openItem !== it.id },
-      el('p', { textContent: `${cap(when)}${it.completed ? '' : '. Encerrado antes do fim'}` }));
+      el('p', { textContent: `${cap(when)}${it.completed ? '' : '. Encerrado antes do fim'}${it.manual ? '. Anotado à mão' : ''}` }));
     if (gps) {
       more.append(el('p', { textContent: gpsText(gps) }),
         el('button', { className: 'btn gpx', textContent: 'Exportar GPX', hidden: !gpxFiles.has(it.id), onclick: () => deliver(gpxFiles.get(it.id)) }));
@@ -922,8 +980,9 @@ function renderLog(y, m) {
       if (!more.hidden) openItem = it.id; else if (openItem === it.id) openItem = null;
     } },
       el('span', { className: 'day' }, el('span', { className: 'num', textContent: start.getDate() }), start.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '')),
-      el('span', { className: 'what' }, el('b', { textContent: it.name }), `${fmt(sum(it.done))}${gps?.moving ? `, ${fmtPace(gps.moving / (gps.m / 1000))} por km` : ''}`),
-      ...(gps ? [el('span', { className: 'num' }, fmtKm(gps.m), el('small', { textContent: ' km' }))] : []));
+      el('span', { className: 'what' }, el('b', { textContent: it.name }), `${fmt(sum(it.done))}${meters && secs ? `, ${fmtPace(secs / (meters / 1000))} por km` : ''}`,
+        ...(it.tag || it.manual ? [el('span', { className: 'tags' }, ...(it.tag ? [el('i', { className: it.tag, textContent: it.tag === 'plano' ? 'Plano' : 'Extra' })] : []), ...(it.manual ? [el('i', { textContent: 'Anotado' })] : []))] : [])),
+      ...(meters ? [el('span', { className: 'num' }, fmtKm(meters), el('small', { textContent: ' km' }))] : []));
     row.setAttribute('aria-expanded', !more.hidden);
     row.setAttribute('aria-controls', more.id);
     return el('li', {}, row, ...(gps ? [routeBox(it.id)] : []), more);
@@ -1050,7 +1109,7 @@ const readRoutes = () => allTracks().then((all) => {
 
 $('export').onclick = async () => {
   $('backup-msg').textContent = routes ? '' : 'Não consegui ler as rotas. A cópia vai sem elas.';
-  const file = new File([JSON.stringify({ app: 'ritmo', v: 2, items: logs.map(({ up, route, ...i }) => i), workouts: workouts.map(cleanWorkout), programs: programs.map(cleanProgram), days: prefs.days ?? {}, program: prefs.program ?? '', routes: routes ?? [] })], 'running-67-registro.json', { type: 'application/json' });
+  const file = new File([JSON.stringify({ app: 'ritmo', v: 2, items: logs.map(({ up, route, dirty, ...i }) => i), workouts: workouts.map(cleanWorkout), programs: programs.map(cleanProgram), days: prefs.days ?? {}, program: prefs.program ?? '', routes: routes ?? [] })], 'running-67-registro.json', { type: 'application/json' });
   await deliver(file);
 };
 $('import').onclick = () => $('import-file').click();
@@ -1178,9 +1237,9 @@ async function syncRuns(uid) {
   const stay = new Set(logs.map((i) => i.id));
   before.forEach(({ id }) => { if (!stay.has(id)) dropTrack(id).catch(() => {}); });
   let refused = 0;
-  for (const { id, start, name, done, completed, gps } of logs.filter((i) => !i.up)) {
-    if (!await send(cloud.put(uid, 'runs', id, { start, name, done, completed, ...(gps && { gps }) }), id)) { refused++; continue; }
-    if (logs.some((i) => i.id === id)) logs = logs.map((i) => (i.id === id ? { ...i, up: uid } : i));
+  for (const { id, start, name, done, completed, gps, tag, manual, m } of logs.filter((i) => !i.up || i.dirty)) {
+    if (!await send(cloud.put(uid, 'runs', id, { start, name, done, completed, ...(gps && { gps }), ...(tag && { tag }), ...(manual && { manual }), ...(m && { m }) }), id)) { refused++; continue; }
+    if (logs.some((i) => i.id === id)) logs = logs.map((i) => (i.id === id ? { ...i, up: uid, dirty: i.dirty && i.tag !== tag } : i));
     else { forget('runs', id, uid); syncAgain = true; }
     saveLogs();
   }
@@ -1305,7 +1364,7 @@ $('acc-wipe').onclick = async () => {
   const who = left;
   // Só sai daqui o que a conta já tem.
   const tracks = await allTracks().then((all) => new Set(all.map((t) => t.id)), () => null);
-  const safe = (i) => i.up === who && (!i.gps || i.route === who || (tracks && !tracks.has(i.id)));
+  const safe = (i) => i.up === who && !i.dirty && (!i.gps || i.route === who || (tracks && !tracks.has(i.id)));
   const gone = logs.filter(safe);
   logs = logs.filter((i) => !safe(i));
   saveLogs();
@@ -1463,6 +1522,61 @@ $('km-plus').onclick = addKm(500);
 $('km-back').onclick = () => back();
 $('km-save').onclick = () => { draft.name = $('km-name').value.trim() || autoNamed || `Correr ${kmText(metersIn(draft))}`; keepDraft(); };
 
+/* ---------- Treino extra ---------- */
+$('extra-row').onclick = () => {
+  const plan = followed();
+  $('extra-hint').textContent = plan ? 'Entra no Registro com a etiqueta Extra. O plano continua como está.' : 'Entra no Registro ao finalizar.';
+  $('extra-list').replaceChildren(...pinnedFirst(workouts).map((w) => pick(w.name, metersIn(w) ? summary(w) : `${sizeText(w)}. ${summary(w)}`, (e) => begin(w, e.currentTarget.querySelector('b')))));
+  $('extra-saved').hidden = !workouts.length;
+  $('free').textContent = 'Corrida livre';
+  show('extra');
+};
+$('free').onclick = (e) => begin({ id: 'livre', name: 'Corrida livre', free: true, warmup: 0, cooldown: 0, repeats: 1, blocks: [B('correr', OPEN)] }, e.currentTarget);
+$('extra-back').onclick = () => renderHome();
+$('extra-note').onclick = () => openManual(() => { $('extra-row').click(); });
+$('log-add').onclick = () => openManual(() => { renderLog(view.y, view.m); show('log'); });
+
+/** Anota um treino feito sem o app. */
+let note; // { type, back }
+function openManual(from) {
+  note = { type: 'correr', back: from };
+  $('man-day').value = $('man-day').max = today();
+  for (const id of ['man-h', 'man-min', 'man-km', 'man-name']) $(id).value = '';
+  $('man-err').textContent = '';
+  renderType();
+  show('manual');
+}
+function renderType() {
+  $('man-type').replaceChildren(...[['correr', 'Corrida'], ['caminhar', 'Caminhada']].map(([type, text]) => chip(text, note.type === type, () => { note.type = type; renderType(); })));
+  $('man-name').placeholder = note.type === 'correr' ? 'Corrida' : 'Caminhada';
+}
+$('man-back').onclick = () => note.back();
+$('man-form').onsubmit = (e) => {
+  e.preventDefault();
+  const fail = (text) => { $('man-err').textContent = text; };
+  const num = (id) => { const t = $(id).value.trim().replace(',', '.'); return t === '' ? 0 : /^\d+(\.\d+)?$/.test(t) ? +t : NaN; };
+  const day = $('man-day').value;
+  const secs = Math.round(num('man-h') * 3600 + num('man-min') * 60);
+  const m = Math.round(num('man-km') * 1000);
+  if (!/^\d{4}-\d\d-\d\d$/.test(day) || day > today() || day < '2000-01-01') { fail('Escolha um dia até hoje.'); return; }
+  if (!(secs >= MIN_LOG && secs <= 86400)) { fail('Diga quanto tempo durou, de 1 minuto a 24 horas.'); return; }
+  if (!(m >= 0 && m <= 200000)) { fail('Escreva a distância em km, como 5,2, ou deixe em branco.'); return; }
+  if (m && secs / (m / 1000) < 150) { fail('Essa distância é grande demais para esse tempo. Confira os dois.'); return; }
+  // Sem hora informada: meio-dia, ou agora se hoje ainda não chegou lá.
+  let start = Math.min(+asDate(day), Date.now());
+  while (logs.some((l) => l.start === start)) start--;
+  const item = { id: newId(), start, name: $('man-name').value.trim() || $('man-name').placeholder, completed: true, done: { [note.type]: secs }, manual: true, ...(m && { m }), ...tagFor(null, start) };
+  logs.push(item);
+  saveLogs();
+  askExtra(item);
+  sync();
+  if (pending?.at === start) { renderHome(); return; } // a pergunta já mostra o treino anotado
+  const d = new Date(start);
+  openItem = item.id;
+  renderLog(d.getFullYear(), d.getMonth());
+  show('log');
+};
+
 /* ---------- Som ----------
    A sessão "ambient" pede ao iOS para misturar os avisos com a música de outro app.
    Em troca, o iOS silencia esse som com a tela bloqueada ou no modo silencioso. */
@@ -1553,7 +1667,7 @@ async function testSound() {
     log.estadoSessao = session?.state ?? '-';
   }
   log.nivel = peak.toFixed(2);
-  report = `Running 67 v15 | ${Object.entries(log).map(([k, v]) => `${k}: ${v}`).join(' | ')} | instalado: ${standalone} | ${navigator.userAgent}`;
+  report = `Running 67 v16 | ${Object.entries(log).map(([k, v]) => `${k}: ${v}`).join(' | ')} | instalado: ${standalone} | ${navigator.userAgent}`;
   $('diag').textContent = report;
   $('diag-box').hidden = false;
   if (!ok || peak < 0.05) {
@@ -1650,7 +1764,7 @@ const persist = () => save('andamento', {
 });
 
 /** Acabaram os blocos e a pessoa ainda não finalizou. */
-const inExtra = () => !!run && position() >= run.total;
+const inExtra = () => !!run && position() >= (run.w.free ? 0 : run.total);
 
 /** Soma o tempo realmente feito desde a última marca; blocos pulados não entram. */
 function logTime(pos) {
@@ -1672,7 +1786,7 @@ function savedSession() {
   s.phases = buildPhases(s.w, { open: true });
   const total = totalOf(s.phases);
   // Distância em aberto e app fechado há mais de 1 hora: a pessoa já parou de correr.
-  const away = metersIn(s.w) > 0 && !s.w.took && !s.paused && Date.now() - (s.seen ?? 0) > 3600e3;
+  const away = (s.w.free || (metersIn(s.w) > 0 && !s.w.took)) && !s.paused && Date.now() - (s.seen ?? 0) > 3600e3;
   s.ended = pos >= total || away;
   s.done ??= {};
   s.mark ??= pos;
@@ -1779,6 +1893,7 @@ const covered = () => run.track?.metersOf('correr') ?? 0;
 function estimate() {
   run.est = buildPhases(run.w, { pace: pace() });
   strip($('pl-strip'), run.est);
+  $('pl-strip').hidden = !!run.w.free;
 }
 
 /** Fecha o bloco de distância em `took` segundos. O resto do treino passa a ter hora certa. */
@@ -1795,6 +1910,11 @@ function closeStretch(pos, took) {
 }
 
 function followDistance(pos) {
+  if (run.w.free) {
+    const km = Math.floor((run.track?.distance ?? 0) / 1000);
+    if (km > run.said) { run.said = km; if (km <= MAX_KM) playCue(`km${km}`); }
+    return;
+  }
   const p = openStretch(pos);
   if (!p) return;
   const m = covered();
@@ -1845,18 +1965,19 @@ function draw() {
     $('phase').textContent = extra ? 'Tempo extra' : p ? TYPES[p.type] : 'Prepare-se';
     $('next').textContent = extra ? 'O treino só termina quando você finalizar' : next ? `Depois: ${TYPES[next.type].toLowerCase()} ${next.m ? kmText(next.m) : fmt(next.dur)}` : 'Último bloco';
     $('round').textContent = extra ? 'Blocos concluídos' : p?.round && run.w.repeats > 1 ? `Volta ${p.round} de ${run.w.repeats}` : run.w.name;
+    if (run.w.free) $('next').textContent = p ? 'Finalize quando quiser' : 'Depois: correr até você finalizar';
     if (open) $('next').textContent = `km até completar ${kmText(open.m)}`;
     controls();
     player.classList.remove('flash');
     if (!first) { void player.offsetWidth; player.classList.add('flash'); }
   }
   player.toggleAttribute('data-open', !!open);
-  const clock = open ? fmtKm(Math.max(0, open.m - covered())) : extra ? `+${fmt(Math.floor(pos - run.total))}` : fmt(Math.ceil(lead ? -pos : p.end - pos));
+  const clock = open ? fmtKm(Math.max(0, open.m - covered())) : extra ? `+${fmt(Math.floor(pos - run.total))}` : run.w.free && !lead ? fmt(Math.floor(pos)) : fmt(Math.ceil(lead ? -pos : p.end - pos));
   setClock(clock);
   // O cartão escurece de cima para baixo conforme o bloco passa.
-  $('level').style.transform = `scaleY(${open ? Math.min(1, covered() / open.m) : p ? (pos - p.start) / p.dur : 0})`;
+  $('level').style.transform = `scaleY(${run.w.free ? 0 : open ? Math.min(1, covered() / open.m) : p ? (pos - p.start) / p.dur : 0})`;
   $('by-time').hidden = !open || !troubled();
-  $('left').textContent = metersIn(run.w) && !run.w.took ? `Tempo ${fmt(sum(run.done))}` : extra ? `Total ${fmt(sum(run.done))}` : `Faltam ${fmt(Math.ceil(run.total - Math.max(0, pos)))}`;
+  $('left').textContent = run.w.free ? '' : metersIn(run.w) && !run.w.took ? `Tempo ${fmt(sum(run.done))}` : extra ? `Total ${fmt(sum(run.done))}` : `Faltam ${fmt(Math.ceil(run.total - Math.max(0, pos)))}`;
   $('head').style.width = `${Math.min(1, Math.max(0, headAt(pos, i, open))) * 100}%`;
   $('pause').textContent = run.paused ? 'Continuar' : 'Pausar';
   drawGps();
@@ -1994,7 +2115,8 @@ function controls() {
   for (const id of ['prev', 'skip', 'stop']) $(id).hidden = !run || extra;
   for (const id of ['lock', 'browse']) $(id).hidden = !run;
   if (!run) $('by-time').hidden = true;
-  for (const id of ['end', 'end-plan']) $(id).hidden = !extra;
+  $('end').hidden = !extra;
+  $('end-plan').hidden = !extra || !!run?.w.free;
   $('pause').classList.toggle('big', !extra);
   $('see-log').hidden = !!run;
 }

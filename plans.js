@@ -146,16 +146,29 @@ export const endDay = (p) => flat(p).at(-1).item.day;
 export const sessionOn = (p, day) => flat(p).find((s) => s.item.day === day && isOpen(p)(s)) ?? null;
 /** Próximo treino depois de `day`. */
 export const nextAfter = (p, day) => flat(p).filter((s) => s.item.day > day && isOpen(p)(s)).sort((a, b) => (a.item.day < b.item.day ? -1 : 1))[0] ?? null;
+/** Dia em que o plano estava pausado ou encerrado: não conta como treino perdido. */
+const isAway = ({ plan }, { day, away }) => !!away || [plan.paused, plan.ended].some((at) => at && day >= stamp(at));
+/** O dia passou e o treino não foi feito. Marcar como feito ou mudar o dia desfaz. */
+export const isMissed = (p, item, today) => !!p.plan && !p.done[item.id] && item.day < today && !isAway(p, item);
+/** Retoma o plano. Os treinos dos dias parados ficam marcados com `away`. */
+export function resume(p, today) {
+  const { paused, ...plan } = p.plan;
+  const from = stamp(paused);
+  return { plan, ...mapItems(p, (i) => (i.day >= from && i.day < today && !p.done[i.id] ? { ...i, away: true } : i)) };
+}
+/** Hora de um treino marcado à mão: a de agora, ou o meio-dia do dia previsto se ele já passou. */
+export const markTime = (item, now) => (item.day && item.day < stamp(now) ? +new Date(`${item.day}T12:00:01`) : now);
+
 /** Treinos feitos, os que já deveriam estar feitos até `today`, e a porcentagem. */
 export function score(p, today) {
-  const due = flat(p).filter(({ item }) => p.done[item.id] || item.day < today).length;
+  const due = flat(p).filter(({ item }) => p.done[item.id] || isMissed(p, item, today)).length;
   const count = flat(p).filter(({ item }) => p.done[item.id]).length;
   return { count, due, pct: due ? Math.round((count / due) * 100) : null };
 }
 
 /** Corridas em metros, por dia: o Registro, os treinos marcados à mão e o que a pessoa disse que já corria. */
 export function history(p, logs) {
-  const starts = new Set(logs.filter((l) => l.gps).map((l) => l.start));
+  const starts = new Set(logs.filter((l) => l.gps || l.m).map((l) => l.start));
   return [
     ...logs.map((l) => ({ day: stamp(l.start), m: ranMeters(l) })),
     ...flat(p).filter(({ item }) => p.done[item.id] && !starts.has(p.done[item.id])).map(({ item }) => ({ day: stamp(p.done[item.id]), m: metersIn(item) })),
@@ -182,6 +195,33 @@ export function safeItem(p, item, logs, today) {
   return m <= most ? item : { ...item, ...byMeters(most, item.kind) };
 }
 
+/** Dias livres de `from` até a véspera do primeiro treino da semana seguinte. */
+function freeDays(p, week, from) {
+  const taken = new Set(flat(p).filter(({ item }) => !item.skip).map(({ item }) => item.day));
+  const end = p.weeks[week + 1] ? addDays(p.weeks[week + 1].items[0].day, -1) : addDays(p.weeks[week].items.at(-1).day, 6);
+  return Array.from({ length: Math.max(0, daysBetween(from, end) + 1) }, (_, i) => addDays(from, i)).filter((d) => !taken.has(d));
+}
+
+const LONG_EXTRA = 2700; // 45 minutos
+/** Extra longo com treino do plano no dia seguinte: { log, item, free } ou null. `free` é um dia livre depois dele. */
+export function restAdvice(p, logs, today) {
+  if (!isActive(p)) return null;
+  for (const day of [today, addDays(today, -1)]) {
+    const next = sessionOn(p, addDays(day, 1));
+    if (!next || next.item.orig || next.item.kind === 'final') continue;
+    const log = logs.find((l) => l.tag === 'extra' && stamp(l.start) === day && Object.values(l.done).reduce((a, b) => a + b, 0) >= LONG_EXTRA);
+    if (log) return { log, item: next.item, free: freeDays(p, next.week, addDays(next.item.day, 1))[0] ?? null };
+  }
+  return null;
+}
+/** O mesmo treino pela metade. */
+export function lighter(item) {
+  const m = metersIn(item);
+  if (m) return { ...item, blocks: [{ ...item.blocks[0], m: Math.max(Math.min(m, 1000), half(m / 2)) }] };
+  if (item.repeats > 1) return { ...item, repeats: Math.ceil(item.repeats / 2) };
+  return { ...item, blocks: item.blocks.map((b) => ({ ...b, dur: Math.max(60, Math.round(b.dur / 120) * 60) })) };
+}
+
 /**
  * O que fazer com treinos atrasados, ou null.
  * move: { item, free } passa para um dia livre. drop: { items } já não cabem na semana.
@@ -196,18 +236,13 @@ export function late(p, logs, today) {
   if (idle > BREAK) return { kind: 'restart', idle };
   if (idle >= 14) return { kind: 'back', idle, factor: 0.5, again: 1 };
   if (idle >= 7) return { kind: 'back', idle, factor: 0.7, again: 0 };
-  const taken = new Set(flat(p).filter(({ item }) => !item.skip).map(({ item }) => item.day));
-  const freeFor = ({ week }) => {
-    // A semana de treino vai até a véspera do primeiro treino da seguinte.
-    const end = p.weeks[week + 1] ? addDays(p.weeks[week + 1].items[0].day, -1) : addDays(p.weeks[week].items.at(-1).day, 6);
-    return Array.from({ length: Math.max(0, daysBetween(today, end) + 1) }, (_, i) => addDays(today, i)).filter((d) => !taken.has(d));
-  };
+  const freeFor = ({ week }) => freeDays(p, week, today);
   const s = over.find((x) => freeFor(x).length);
   return s ? { kind: 'move', item: s.item, free: freeFor(s) } : { kind: 'drop', items: over.map((x) => x.item) };
 }
 
 const mapItems = (p, change) => ({ weeks: p.weeks.map((w) => ({ items: w.items.map((i) => change(i)) })) });
-export const moveItem = (p, id, day) => mapItems(p, (i) => (i.id === id ? { ...i, day } : i));
+export const moveItem = (p, id, day) => mapItems(p, ({ away, ...i }) => (i.id === id ? { ...i, day } : { ...i, ...(away && { away }) }));
 export const skipItems = (p, ids) => mapItems(p, (i) => (ids.includes(i.id) ? { ...i, skip: true } : i));
 
 /** Semanas que já passaram ou começaram, sem os treinos futuros se `cut`. */
