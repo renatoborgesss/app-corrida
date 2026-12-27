@@ -514,7 +514,7 @@ function record({ w, startedAt, done, completed, id, track, atEnd }, plannedOnly
   if (gps) {
     // A rota só sobe depois de inteira no aparelho.
     writing.add(id);
-    saveTrack(id, route).then(readRoutes, routeFailed).finally(() => { writing.delete(id); sync(); });
+    saveTrack(id, route).then(readRoutes, routeFailed).finally(() => { writing.delete(id); refresh(); sync(); });
   }
   sync();
   return item;
@@ -522,6 +522,7 @@ function record({ w, startedAt, done, completed, id, track, atEnd }, plannedOnly
 
 function openLog(y, m) {
   openItem = null;
+  if (streetsFailed) forgetMaps(); // tenta buscar as ruas outra vez
   renderLog(y, m);
   show('log');
 }
@@ -554,6 +555,8 @@ function renderLog(y, m) {
     return d;
   });
   $('log-days').replaceChildren(...['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].map((t) => el('b', { textContent: t })), ...blanks, ...days);
+  $('streets').hidden = streets || !s.items.some((i) => i.gps);
+  near.disconnect();
   $('log-list').replaceChildren(...s.items.map((it) => {
     const del = el('button', { className: 'btn danger', textContent: 'Apagar' });
     del.onclick = () => {
@@ -569,65 +572,95 @@ function renderLog(y, m) {
     const start = new Date(it.start);
     const when = start.toLocaleString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
     const { gps } = it;
-    const routeBox = el('div', { className: 'route-box' });
-    routeBox.dataset.id = it.id;
-    const row = el('details', { open: openItem === it.id },
-      el('summary', {},
-        el('span', { className: 'day' }, el('span', { className: 'num', textContent: start.getDate() }), start.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '')),
-        el('span', { className: 'what' }, el('b', { textContent: it.name }), `${fmt(sum(it.done))}${gps?.moving ? `, ${fmtPace(gps.moving / (gps.m / 1000))} por km` : ''}`),
-        ...(gps ? [el('span', { className: 'num' }, fmtKm(gps.m), el('small', { textContent: ' km' }))] : [])),
-      el('div', { className: 'more' },
-        el('p', { textContent: `${cap(when)}${it.completed ? '' : '. Encerrado antes do fim'}` }),
-        ...(gps ? [el('p', { textContent: gpsText(gps) })] : []), routeBox, del));
-    row.ontoggle = () => {
-      if (row.open) { openItem = it.id; if (gps) showRoute(it, routeBox); } else if (openItem === it.id) openItem = null;
-    };
-    return el('li', {}, row);
+    const more = el('div', { className: 'more', id: `corrida-${it.id}`, hidden: openItem !== it.id },
+      el('p', { textContent: `${cap(when)}${it.completed ? '' : '. Encerrado antes do fim'}` }));
+    if (gps) {
+      more.append(el('p', { textContent: gpsText(gps) }),
+        el('button', { className: 'btn gpx', textContent: 'Exportar GPX', hidden: !gpxFiles.has(it.id), onclick: () => deliver(gpxFiles.get(it.id)) }));
+      if (streets) more.append(el('button', { className: 'btn', textContent: 'Esconder ruas', onclick: () => setStreets(false) }));
+    }
+    more.append(del);
+    const row = el('button', { className: 'run', onclick: () => {
+      more.hidden = !more.hidden;
+      row.setAttribute('aria-expanded', !more.hidden);
+      if (!more.hidden) openItem = it.id; else if (openItem === it.id) openItem = null;
+    } },
+      el('span', { className: 'day' }, el('span', { className: 'num', textContent: start.getDate() }), start.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '')),
+      el('span', { className: 'what' }, el('b', { textContent: it.name }), `${fmt(sum(it.done))}${gps?.moving ? `, ${fmtPace(gps.moving / (gps.m / 1000))} por km` : ''}`),
+      ...(gps ? [el('span', { className: 'num' }, fmtKm(gps.m), el('small', { textContent: ' km' }))] : []));
+    row.setAttribute('aria-expanded', !more.hidden);
+    row.setAttribute('aria-controls', more.id);
+    return el('li', {}, row, ...(gps ? [routeBox(it.id)] : []), more);
   }));
 }
 
 /* ---------- Rota ---------- */
 let streets = load('ruas', false); // só busca as ruas depois de a pessoa pedir
-const drawn = new Map(); // rotas já desenhadas, para não piscar a cada atualização
+let streetsFailed = false;
+const drawn = new Map(); // mapas já desenhados, para não piscar a cada atualização
+const gpxFiles = new Map(); // GPX pronto: o iPhone só abre o compartilhamento direto do toque
+const noRoute = new Set(); // corridas sem rota neste aparelho
+// O OpenStreetMap só permite buscar o que a pessoa está vendo: cada mapa espera entrar na tela.
+const near = new IntersectionObserver((seen) => {
+  for (const { isIntersecting, target } of seen) {
+    if (!isIntersecting) continue;
+    near.unobserve(target);
+    showRoute(target);
+  }
+});
+
 let mapWidth = innerWidth;
 addEventListener('resize', () => {
   if (innerWidth === mapWidth) return; // no Safari, a barra do navegador só muda a altura
   mapWidth = innerWidth;
-  redrawRoutes();
+  forgetMaps();
+  if (!$('log').hidden) renderLog(view.y, view.m);
 });
-/** Refaz o desenho das corridas que estão abertas. */
-function redrawRoutes() {
+function forgetMaps() {
   drawn.clear();
-  for (const box of document.querySelectorAll('#log-list details[open] .route-box')) {
-    const it = logs.find((x) => x.id === box.dataset.id);
-    if (it?.gps) showRoute(it, box);
-  }
+  streetsFailed = false;
+  $('streets-msg').textContent = '';
 }
+/** Liga ou desliga as ruas em todos os mapas. */
+function setStreets(on) {
+  streets = on;
+  save('ruas', on);
+  forgetMaps();
+  renderLog(view.y, view.m);
+}
+$('streets-on').onclick = () => setStreets(true);
 
-async function showRoute(it, box) {
-  if (!drawn.has(it.id)) {
-    const track = await loadTrack(it.id).catch(() => null);
-    if (!box.isConnected || !box.clientWidth) return; // tela escondida: desenha quando ela voltar
-    if (!track?.points?.length) {
-      box.replaceChildren(el('p', { textContent: 'A rota desta corrida não está neste aparelho.' }));
-      return;
-    }
-    const msg = el('p', { className: 'map-msg', textContent: streets ? '' : 'As ruas vêm do OpenStreetMap, que recebe a região da rota e o seu endereço de internet.' });
-    msg.setAttribute('role', 'status');
-    const map = drawRoute(track.points, box.clientWidth, 240, streets, () => {
-      msg.textContent = 'Não consegui carregar todas as ruas. Confira a internet.';
-      drawn.delete(it.id); // ao abrir de novo, tenta outra vez
-    });
-    const file = new File([gpx(it.name, track.t0 ?? it.start / 1000, track.points)], `running-67-${dayStamp(it.start)}.gpx`, { type: 'application/gpx+xml' });
-    drawn.set(it.id, [map, msg, el('div', { className: 'row' },
-      el('button', { className: 'btn', textContent: streets ? 'Esconder ruas' : 'Mostrar ruas', onclick: () => {
-        streets = !streets;
-        save('ruas', streets);
-        redrawRoutes();
-      } }),
-      el('button', { className: 'btn', textContent: 'Exportar GPX', onclick: () => deliver(file) }))]);
+/** Lugar do mapa de uma corrida. O desenho entra quando ele aparece na tela. */
+function routeBox(id) {
+  const box = el('div', { className: 'route-box' });
+  box.dataset.id = id;
+  if (drawn.has(id)) { box.append(drawn.get(id)); return box; }
+  if (noRoute.has(id)) box.append(missing());
+  near.observe(box);
+  return box;
+}
+const missing = () => el('p', { textContent: 'A rota desta corrida não está neste aparelho.' });
+
+async function showRoute(box) {
+  const it = logs.find((x) => x.id === box.dataset.id);
+  if (!it) return;
+  const track = await loadTrack(it.id).catch(() => null);
+  if (!box.isConnected || !box.clientWidth) return; // a lista foi refeita ou a tela mudou
+  if (!track?.points?.length) {
+    noRoute.add(it.id);
+    box.replaceChildren(missing());
+    return;
   }
-  box.replaceChildren(...drawn.get(it.id));
+  noRoute.delete(it.id);
+  const map = drawRoute(track.points, box.clientWidth, 200, streets, () => {
+    if (drawn.get(it.id) !== map) return; // mapa de antes de girar a tela ou trocar as ruas
+    streetsFailed = true;
+    $('streets-msg').textContent = 'Não consegui carregar todas as ruas. Confira a internet e abra o Registro de novo.';
+  });
+  drawn.set(it.id, map);
+  gpxFiles.set(it.id, new File([gpx(it.name, track.t0 ?? it.start / 1000, track.points)], `running-67-${dayStamp(it.start)}.gpx`, { type: 'application/gpx+xml' }));
+  box.replaceChildren(map);
+  box.parentElement.querySelector('.gpx').hidden = false;
 }
 const dayStamp = (ms) => { const d = new Date(ms); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-'); };
 
@@ -1139,7 +1172,7 @@ async function testSound() {
     log.estadoSessao = session?.state ?? '-';
   }
   log.nivel = peak.toFixed(2);
-  report = `Running 67 v12 | ${Object.entries(log).map(([k, v]) => `${k}: ${v}`).join(' | ')} | instalado: ${standalone} | ${navigator.userAgent}`;
+  report = `Running 67 v13 | ${Object.entries(log).map(([k, v]) => `${k}: ${v}`).join(' | ')} | instalado: ${standalone} | ${navigator.userAgent}`;
   $('diag').textContent = report;
   $('diag-box').hidden = false;
   if (!ok || peak < 0.05) {

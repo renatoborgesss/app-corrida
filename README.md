@@ -31,7 +31,7 @@ Quando os blocos acabam, o app avisa e entra em tempo extra: cronômetro, distâ
 - A rota é gravada no IndexedDB do aparelho (banco `ritmo`) e depois enviada para a conta. Nunca vai para o repositório. A cópia de segurança em arquivo inclui as rotas.
 - O app se chamava Ritmo. O nome antigo continua no banco do aparelho, no prefixo do cache e na marca da cópia (`app: 'ritmo'`): trocar perderia rotas e recusaria cópias antigas.
 - Apagar um treino apaga a rota dele.
-- O mapa é desenhado pelo app. As ruas só são buscadas depois que a pessoa toca em Mostrar ruas, em `tile.openstreetmap.org`, sem chave. O serviço recebe a região vista e o endereço de internet. A [política de uso](https://operations.osmfoundation.org/policies/tiles/) exige o crédito visível e proíbe guardar o mapa para uso sem internet, por isso `sw.js` não guarda os quadros.
+- O mapa é desenhado pelo app. No Registro, cada corrida com rota mostra o mapa direto na lista, com a rota em vermelho. As ruas só são buscadas depois que a pessoa toca em Mostrar ruas, em `tile.openstreetmap.org`, sem chave. O serviço recebe a região vista e o endereço de internet. A [política de uso](https://operations.osmfoundation.org/policies/tiles/) exige o crédito visível e proíbe guardar o mapa para uso sem internet, por isso `sw.js` não guarda os quadros. Também proíbe buscar o que não está à vista: cada mapa só é desenhado quando entra na tela.
 - O GPX traz um `trkseg` por trecho. Em corridas da versão 10 ou anterior trazidas da conta, a hora pode ter alguns segundos de diferença.
 
 ## Agenda e programas

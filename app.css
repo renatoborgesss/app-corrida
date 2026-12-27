@@ -3,7 +3,7 @@
 :root {
   color-scheme: dark;
   --ground: #0e0e0f; --card: #1c1c1e; --raise: #333336; --light: #f3f2ee; --ink: #0e0e0f; --soft: #b4b4b8; --line: #85858b;
-  --correr: #ff6b2c; --caminhar: #b7a8f5; --tiro: #c9e06a; --aquecer: #a9abb3; --desaquecer: #a9abb3; --extra: #f3f2ee; --accent: #ff6b2c;
+  --correr: #ff6b2c; --caminhar: #b7a8f5; --tiro: #c9e06a; --aquecer: #a9abb3; --desaquecer: #a9abb3; --extra: #f3f2ee; --accent: #ff6b2c; --rota: #e3170a;
   --tabs: 62px; --gap: max(12px, calc(50vw - 260px));
 }
 * { box-sizing: border-box; margin: 0; }
@@ -165,8 +165,7 @@ input, select { min-height: 48px; border: 2px solid var(--line); border-radius: 
 #log-days b { color: var(--soft); font-size: 16px; }
 #log-days span { width: 36px; height: 36px; border-radius: 18px; display: grid; place-items: center; font-size: 18px; color: var(--soft); }
 #log-days .on { background: var(--accent); color: var(--ink); font-weight: 900; }
-#log-list summary { list-style: none; display: flex; align-items: center; gap: 12px; padding: 9px 18px; cursor: pointer; border-radius: 24px; }
-#log-list summary::-webkit-details-marker { display: none; }
+#log-list .run { display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 18px; border: 0; border-radius: 24px; background: none; text-align: left; }
 #log-list .day { width: 36px; font-size: 16px; line-height: 1.2; color: var(--soft); }
 #log-list .num { display: block; font-size: 29px; line-height: 1; color: #fff; white-space: nowrap; }
 #log-list .num small { font-size: 16px; font-weight: 600; font-stretch: 100%; }
@@ -177,14 +176,16 @@ input, select { min-height: 48px; border: 2px solid var(--line); border-radius: 
 .more .btn:not(.light, .danger) { color: #fff; }
 #month-where { padding: 4px 8px 0; color: var(--soft); font-size: 16px; }
 
-#log-list .route-box { margin-top: 10px; }
+#log-list .route-box { margin: 0 8px 8px; min-height: 200px; }
+#log-list .route-box:has(> p) { min-height: 0; padding: 0 10px 4px; color: var(--soft); font-size: 16px; }
+#log-list .route-box + .more { padding-top: 4px; }
+#streets-msg { padding: 0 8px; } #streets-msg:empty { display: none; }
 .map { position: relative; overflow: hidden; border-radius: 18px; background: var(--ground); }
-.map img { position: absolute; max-width: none; filter: invert(1) hue-rotate(180deg) brightness(.95) contrast(.85); }
+.map img { position: absolute; max-width: none; filter: invert(1) grayscale(1) brightness(1.1) contrast(.9); }
 .map svg { position: absolute; inset: 0; width: 100%; height: 100%; stroke-width: 5; }
-.map .edge { stroke: var(--ink); stroke-width: 10; } .map .route { stroke: var(--accent); }
+.map .edge { stroke: #fff; stroke-width: 8; } .map .route { stroke: var(--rota); }
 .map circle { stroke: var(--ink); stroke-width: 3; } .map .from { fill: var(--light); } .map .to { fill: var(--tiro); }
 .map a { position: absolute; right: 0; bottom: 0; padding: 4px 10px; border-radius: 12px 0 0; background: var(--ground); color: #fff; font-size: 14px; }
-.map-msg:not(:empty) { margin-top: 8px; font-size: 16px; }
 
 /* ---------- Agenda e programas ---------- */
 #week-msg { text-align: center; padding-bottom: 0; }

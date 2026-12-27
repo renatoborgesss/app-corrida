@@ -13,7 +13,7 @@ function world(lat, lon) {
  * Encaixa a rota em `w` por `h` pixels. Devolve os trechos em pixels da tela
  * e os quadros do mapa que cobrem só essa área.
  */
-export function layout(points, w, h, pad = 28) {
+export function layout(points, w, h, pad = 34) {
   const at = points.map(([, lat, lon]) => world(lat, lon));
   const xs = at.map((p) => p[0]);
   const ys = at.map((p) => p[1]);
