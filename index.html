@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ritmo</title>
+<meta name="description" content="Monte treinos de corrida, caminhada e tiro com avisos sonoros.">
+<meta name="theme-color" content="#0c1215">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Ritmo">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<main id="home">
+  <header><h1>Ritmo</h1><button id="new" class="btn">Novo treino</button></header>
+  <section id="resume" class="note" hidden>
+    <p>Você tem um treino em andamento.</p>
+    <div class="row"><button id="resume-yes" class="btn dark">Continuar</button><button id="resume-no" class="btn">Descartar</button></div>
+  </section>
+  <ul id="list"></ul>
+  <section class="note">
+    <h2>Antes de sair</h2>
+    <p>Tire o iPhone do modo silencioso, senão os avisos ficam mudos. Dê play no Spotify e toque em testar: a música deve continuar por baixo do aviso.</p>
+    <button id="test" class="btn">Testar aviso</button>
+    <p id="test-msg" role="status"></p>
+  </section>
+  <section id="install" class="note" hidden>
+    <h2>Instalar no celular</h2>
+    <p>No iPhone, abra no Safari, toque em Compartilhar e em “Adicionar à Tela de Início”. No Android, abra o menu do Chrome e toque em “Instalar app”.</p>
+  </section>
+</main>
+
+<main id="editor" hidden>
+  <form id="form" novalidate>
+    <header><h1 id="ed-title">Treino</h1><button type="button" id="cancel" class="btn">Cancelar</button></header>
+    <label class="field">Nome<input id="name" maxlength="40" autocomplete="off"></label>
+    <div id="ed-strip" class="strip"></div>
+    <div class="line" data-phase="aquecer"><span class="lbl">Aquecer</span><span class="time" id="warmup"></span></div>
+    <h2>Sequência</h2>
+    <ol id="blocks"></ol>
+    <button type="button" id="add" class="btn">Adicionar bloco</button>
+    <div class="line"><span class="lbl">Repetir a sequência</span>
+      <span class="step"><button type="button" id="rep-minus" aria-label="Menos repetições">−</button><output id="repeats">1</output><button type="button" id="rep-plus" aria-label="Mais repetições">+</button></span></div>
+    <div class="line" data-phase="desaquecer"><span class="lbl">Desaquecer</span><span class="time" id="cooldown"></span></div>
+    <p class="total">Tempo total <strong id="ed-total"></strong></p>
+    <p id="err" role="alert"></p>
+    <button class="btn go">Salvar treino</button>
+    <button type="button" id="del" class="btn quiet">Excluir treino</button>
+  </form>
+</main>
+
+<main id="player" hidden>
+  <div id="flash"></div>
+  <div class="top"><span id="round"></span><span id="left"></span></div>
+  <div class="mid" id="mid">
+    <p id="phase"></p>
+    <p id="clock" role="timer"></p>
+    <p id="next"></p>
+    <p id="warn" role="status"></p>
+  </div>
+  <div id="pl-strip" class="strip"><i id="head"></i></div>
+  <div id="controls">
+    <div class="row"><button id="prev">Voltar bloco</button><button id="skip">Pular bloco</button></div>
+    <button id="pause" class="big">Pausar</button>
+    <div class="row"><button id="stop">Encerrar</button><button id="lock">Travar tela</button></div>
+  </div>
+  <div id="locked"><button id="unlock"><span>Segure 2 segundos para destravar</span></button></div>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

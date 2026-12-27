@@ -1,0 +1,444 @@
+import { LEAD, TYPES, buildPhases, buildCues, totalOf, phaseAt, fmt } from './core.js';
+
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => {
+  const n = Object.assign(document.createElement(tag), props);
+  n.append(...kids);
+  return n;
+};
+const load = (k, fallback) => {
+  try { return JSON.parse(localStorage.getItem(k)) ?? fallback; } catch { return fallback; }
+};
+const save = (k, v) => {
+  try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* sem armazenamento: segue só na memória */ }
+};
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+
+/* ---------- Treinos ---------- */
+const B = (type, dur) => ({ type, dur });
+let workouts = load('treinos', null) ?? [
+  { id: 'iniciante', name: 'Primeiras corridas', warmup: 300, blocks: [B('correr', 60), B('caminhar', 120)], repeats: 7, cooldown: 240 },
+  { id: 'corrida-tiro', name: 'Corrida com tiro', warmup: 300, blocks: [B('correr', 120), B('caminhar', 60), B('tiro', 180), B('caminhar', 60)], repeats: 3, cooldown: 300 },
+  { id: 'teste', name: 'Teste rápido', warmup: 0, blocks: [B('correr', 15), B('caminhar', 10), B('tiro', 10)], repeats: 1, cooldown: 0 },
+];
+
+function strip(box, phases) {
+  box.querySelectorAll('span').forEach((n) => n.remove());
+  for (const p of phases) {
+    const s = el('span');
+    s.dataset.phase = p.type;
+    s.style.flex = `${p.dur} 0 0`;
+    box.append(s);
+  }
+}
+
+function summary(w) {
+  const seq = w.blocks.map((b) => `${TYPES[b.type].toLowerCase()} ${fmt(b.dur)}`).join(', ');
+  return `${w.repeats > 1 ? `${w.repeats} vezes: ` : ''}${seq}`;
+}
+
+function show(id) {
+  for (const s of ['home', 'editor', 'player']) $(s).hidden = s !== id;
+  scrollTo(0, 0);
+}
+
+function renderHome() {
+  $('list').replaceChildren(...workouts.map((w) => {
+    const phases = buildPhases(w);
+    const bar = el('div', { className: 'strip' });
+    strip(bar, phases);
+    return el('li', {},
+      el('div', { className: 'head' }, el('b', { textContent: w.name }), el('span', { textContent: fmt(totalOf(phases)) })),
+      bar,
+      el('p', { className: 'sum', textContent: summary(w) }),
+      el('div', { className: 'row' },
+        el('button', { className: 'btn dark', textContent: 'Começar', onclick: () => start(w) }),
+        el('button', { className: 'btn', textContent: 'Editar', onclick: () => openEditor(w) })));
+  }));
+  $('resume').hidden = !pendingSession();
+  show('home');
+}
+
+/* ---------- Editor ---------- */
+let draft;
+
+function openEditor(w) {
+  draft = w ? structuredClone(w)
+    : { id: uid(), name: '', warmup: 300, blocks: [B('correr', 120), B('caminhar', 60)], repeats: 5, cooldown: 300 };
+  $('ed-title').textContent = w ? 'Editar treino' : 'Novo treino';
+  $('name').value = draft.name;
+  $('del').hidden = !w;
+  $('del').textContent = 'Excluir treino';
+  $('err').textContent = '';
+  timeInputs($('warmup'), 'Aquecer', draft.warmup, (v) => { draft.warmup = v; });
+  timeInputs($('cooldown'), 'Desaquecer', draft.cooldown, (v) => { draft.cooldown = v; });
+  renderBlocks();
+  show('editor');
+}
+
+function timeInputs(box, label, value, set) {
+  const field = (unit, v, max) => {
+    const i = el('input', { type: 'text', inputMode: 'numeric', maxLength: 2, value: String(v).padStart(unit === 's' ? 2 : 1, '0') });
+    i.setAttribute('aria-label', `${label}, ${unit === 's' ? 'segundos' : 'minutos'}`);
+    i.onfocus = () => i.select();
+    i.oninput = () => {
+      i.value = i.value.replace(/\D/g, '');
+      if (+i.value > max) i.value = max;
+      set(+m.value * 60 + +s.value);
+      refreshTotal();
+    };
+    return i;
+  };
+  const m = field('min', Math.floor(value / 60), 99);
+  const s = field('s', value % 60, 59);
+  box.replaceChildren(m, 'min', s, 's');
+}
+
+function renderBlocks() {
+  $('blocks').replaceChildren(...draft.blocks.map((b, i) => {
+    const li = el('li');
+    li.dataset.phase = b.type;
+    const sel = el('select', {}, ...['correr', 'caminhar', 'tiro'].map((t) => el('option', { value: t, textContent: TYPES[t] })));
+    sel.value = b.type;
+    sel.setAttribute('aria-label', `Tipo do bloco ${i + 1}`);
+    sel.onchange = () => { b.type = li.dataset.phase = sel.value; refreshTotal(); };
+    const time = el('span', { className: 'time' });
+    timeInputs(time, `Bloco ${i + 1}`, b.dur, (v) => { b.dur = v; });
+    const move = (d) => () => { draft.blocks.splice(i + d, 0, ...draft.blocks.splice(i, 1)); renderBlocks(); };
+    li.append(sel, time, el('div', { className: 'ops' },
+      el('button', { type: 'button', textContent: 'Subir', disabled: i === 0, onclick: move(-1) }),
+      el('button', { type: 'button', textContent: 'Descer', disabled: i === draft.blocks.length - 1, onclick: move(1) }),
+      el('button', { type: 'button', textContent: 'Remover', disabled: draft.blocks.length === 1, onclick: () => { draft.blocks.splice(i, 1); renderBlocks(); } })));
+    return li;
+  }));
+  refreshTotal();
+}
+
+function refreshTotal() {
+  const phases = buildPhases(draft);
+  strip($('ed-strip'), phases);
+  $('repeats').textContent = draft.repeats;
+  $('ed-total').textContent = fmt(totalOf(phases));
+}
+
+$('new').onclick = () => openEditor();
+$('cancel').onclick = renderHome;
+$('add').onclick = () => {
+  const last = draft.blocks[draft.blocks.length - 1];
+  draft.blocks.push(last.type === 'caminhar' ? B('correr', 120) : B('caminhar', 60));
+  renderBlocks();
+};
+$('rep-minus').onclick = () => { draft.repeats = Math.max(1, draft.repeats - 1); refreshTotal(); };
+$('rep-plus').onclick = () => { draft.repeats = Math.min(50, draft.repeats + 1); refreshTotal(); };
+$('form').onsubmit = (e) => {
+  e.preventDefault();
+  if (draft.blocks.some((b) => b.dur < 5)) {
+    $('err').textContent = 'Cada bloco precisa ter pelo menos 5 segundos.';
+    return;
+  }
+  draft.name = $('name').value.trim() || 'Meu treino';
+  const i = workouts.findIndex((w) => w.id === draft.id);
+  if (i < 0) workouts.unshift(draft); else workouts[i] = draft;
+  save('treinos', workouts);
+  renderHome();
+};
+$('del').onclick = () => {
+  if ($('del').textContent !== 'Toque de novo para excluir') {
+    $('del').textContent = 'Toque de novo para excluir';
+    return;
+  }
+  workouts = workouts.filter((w) => w.id !== draft.id);
+  save('treinos', workouts);
+  renderHome();
+};
+
+/* ---------- Som ----------
+   A sessão "ambient" pede ao iOS para misturar os avisos com a música de outro app.
+   Em troca, o iOS silencia esse tipo de som com a tela bloqueada ou no modo silencioso. */
+const NAMES = ['correr', 'caminhar', 'tiro', 'aquecer', 'desaquecer', 'fim', 'contagem'];
+const files = Object.fromEntries(NAMES.map((n) => [n, fetch(`audio/${n}.mp3`).then((r) => {
+  if (!r.ok) throw new Error(`audio ${n}: ${r.status}`);
+  return r.arrayBuffer();
+})]));
+Object.values(files).forEach((p) => p.catch(() => {}));
+let ctx;
+let buffers = {};
+let playing = new Set();
+
+/** Precisa ser chamada dentro de um toque para o iOS liberar o som. */
+async function unlockAudio() {
+  try { if (navigator.audioSession) navigator.audioSession.type = 'ambient'; } catch { /* navegador sem suporte */ }
+  if (!ctx || ctx.state === 'closed') {
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    buffers = {};
+  }
+  const resumed = ctx.state === 'running' ? null : ctx.resume();
+  await Promise.all(NAMES.map(async (n) => {
+    buffers[n] ??= await ctx.decodeAudioData((await files[n]).slice(0));
+  }));
+  // No iOS, resume() pode nunca responder; não deixa o treino esperando.
+  await Promise.race([resumed, new Promise((r) => setTimeout(r, 800))]);
+  return ctx.state === 'running';
+}
+
+function playCue(name, delay = 0) {
+  if (!ctx || !buffers[name]) return;
+  const src = ctx.createBufferSource();
+  src.buffer = buffers[name];
+  src.connect(ctx.destination);
+  src.onended = () => playing.delete(src);
+  src.start(ctx.currentTime + Math.max(0, delay));
+  playing.add(src);
+}
+
+function silence() {
+  playing.forEach((s) => { try { s.stop(); } catch { /* já parou */ } });
+  playing.clear();
+}
+
+$('test').onclick = async () => {
+  $('test-msg').textContent = '';
+  let ok = false;
+  try { ok = await unlockAudio(); } catch { /* mensagem abaixo */ }
+  if (ok) playCue('correr');
+  $('test-msg').textContent = ok
+    ? 'Aviso tocado. Se não ouviu, confira o volume e o modo silencioso.'
+    : 'O som não foi liberado. Feche o app por completo, abra de novo e repita o teste.';
+};
+
+/* ---------- Tela acesa ---------- */
+let wake = null;
+let wakeFailed = false;
+async function keepAwake() {
+  if (!run || run.paused || document.hidden || (wake && !wake.released)) return;
+  try {
+    wake = await navigator.wakeLock.request('screen');
+    wakeFailed = false;
+    if (!run || run.paused) letSleep();
+  } catch { wakeFailed = true; }
+}
+function letSleep() {
+  wake?.release().catch(() => {});
+  wake = null;
+}
+
+/* ---------- Treino em andamento ----------
+   A posição sai do relógio do aparelho, então não atrasa se a página engasgar. */
+let run = null; // { w, phases, cues, total, anchor, paused, at, nextCue, shown }
+let timer;
+let relock;
+
+const position = () => (run.paused ? run.at : (Date.now() - run.anchor) / 1000);
+const persist = () => save('andamento', { w: run.w, anchor: run.anchor, paused: run.paused, at: run.at });
+
+function pendingSession() {
+  const s = load('andamento', null);
+  if (!s) return null;
+  const pos = s.paused ? s.at : (Date.now() - s.anchor) / 1000;
+  return pos < totalOf(buildPhases(s.w)) ? s : null;
+}
+
+async function start(w, saved) {
+  const phases = buildPhases(w);
+  run = {
+    w: structuredClone(w), phases, cues: buildCues(phases), total: totalOf(phases),
+    anchor: Date.now() + LEAD * 1000, paused: false, at: -LEAD, nextCue: 0, shown: null,
+    ...(saved && { anchor: saved.anchor, paused: saved.paused, at: saved.at }),
+  };
+  const mine = run;
+  strip($('pl-strip'), phases);
+  $('warn').textContent = '';
+  show('player');
+  setLocked(!run.paused);
+  const audio = unlockAudio().catch(() => false);
+  keepAwake();
+  if (!saved) {
+    // Segura a contagem até o som estar pronto.
+    run.paused = true;
+    draw();
+    await audio;
+    if (run !== mine) return;
+    run.paused = false;
+    run.anchor = Date.now() + LEAD * 1000;
+    keepAwake();
+  } else {
+    await audio;
+    if (run !== mine) return;
+  }
+  seek(position());
+  clearInterval(timer);
+  timer = setInterval(tick, 200);
+  tick();
+}
+
+function seek(pos) {
+  silence();
+  run.at = pos;
+  run.anchor = Date.now() - pos * 1000;
+  run.nextCue = run.cues.findIndex((c) => c.t >= pos - 0.05);
+  if (run.nextCue < 0) run.nextCue = run.cues.length;
+  persist();
+}
+
+function tick() {
+  if (!run) return;
+  const pos = position();
+  if (!run.paused && ctx?.state === 'running') {
+    // Agenda com até 1 s de antecedência no relógio de áudio, que é preciso.
+    while (run.nextCue < run.cues.length && run.cues[run.nextCue].t <= pos + 1) {
+      const c = run.cues[run.nextCue++];
+      if (c.t > pos - 1) playCue(c.name, c.t - pos);
+    }
+  }
+  if (pos >= run.total) finish();
+  else draw();
+}
+
+function draw() {
+  const pos = position();
+  const lead = pos < 0;
+  const i = lead ? -1 : phaseAt(run.phases, pos);
+  const p = run.phases[i];
+  const next = run.phases[i + 1];
+  const player = $('player');
+  if (run.shown !== i) {
+    const first = run.shown === null;
+    run.shown = i;
+    player.dataset.phase = p?.type ?? 'aquecer';
+    $('phase').textContent = p ? TYPES[p.type] : 'Prepare-se';
+    $('next').textContent = next ? `Depois: ${TYPES[next.type].toLowerCase()} ${fmt(next.dur)}` : 'Último bloco';
+    $('round').textContent = p?.round && run.w.repeats > 1 ? `Volta ${p.round} de ${run.w.repeats}` : run.w.name;
+    player.classList.remove('flash');
+    if (!first) { void player.offsetWidth; player.classList.add('flash'); }
+  }
+  const clock = fmt(Math.ceil(lead ? -pos : p.end - pos));
+  $('clock').textContent = clock;
+  $('clock').classList.toggle('long', clock.length > 4);
+  $('left').textContent = `Faltam ${fmt(Math.ceil(run.total - Math.max(0, pos)))}`;
+  $('head').style.width = `${Math.max(0, pos / run.total) * 100}%`;
+  $('pause').textContent = run.paused ? 'Continuar' : 'Pausar';
+  $('warn').textContent = ctx && ctx.state !== 'running' && !run.paused ? 'Som interrompido. Toque na tela para religar.'
+    : wakeFailed ? 'A tela pode apagar sozinha. Desative o Bloqueio Automático nos Ajustes.' : '';
+}
+
+function finish() {
+  clearInterval(timer);
+  letSleep();
+  localStorage.removeItem('andamento');
+  const total = run.total;
+  run = null;
+  const player = $('player');
+  player.classList.remove('locked', 'flash');
+  $('phase').textContent = 'Concluído';
+  $('clock').textContent = fmt(total);
+  $('clock').classList.toggle('long', fmt(total).length > 4);
+  $('next').textContent = 'Bom treino!';
+  $('warn').textContent = $('left').textContent = '';
+  $('head').style.width = '100%';
+  $('pause').textContent = 'Voltar aos treinos';
+  for (const id of ['prev', 'skip', 'stop', 'lock']) $(id).hidden = true;
+}
+
+function leave() {
+  clearInterval(timer);
+  clearTimeout(relock);
+  silence();
+  letSleep();
+  run = null;
+  localStorage.removeItem('andamento');
+  renderHome();
+}
+
+/* ---------- Trava ---------- */
+function setLocked(on) {
+  $('player').classList.toggle('locked', on);
+  for (const id of ['prev', 'skip', 'stop', 'lock']) $(id).hidden = false;
+  $('stop').textContent = 'Encerrar';
+  clearTimeout(relock);
+  if (!on) armRelock();
+}
+// Destravou e esqueceu: trava sozinho depois de 10 s, exceto em pausa.
+function armRelock() {
+  clearTimeout(relock);
+  relock = setTimeout(() => { if (run && !run.paused) setLocked(true); }, 10000);
+}
+
+const HOLD = 2000;
+const unlock = $('unlock');
+const fingers = new Set();
+let hold = null;
+function cancelHold() {
+  clearTimeout(hold?.t);
+  hold = null;
+  unlock.classList.remove('holding');
+}
+$('player').addEventListener('pointerdown', (e) => {
+  // Qualquer toque religa o som se o iOS o interrompeu (ligação, Siri etc.).
+  if (run && !run.paused && ctx?.state !== 'running') unlockAudio().catch(() => {});
+  if (run) keepAwake();
+  fingers.add(e.pointerId);
+  if (!$('player').classList.contains('locked')) { armRelock(); return; }
+  cancelHold(); // mais de um ponto de contato é bolso, não dedo
+  if (fingers.size > 1 || !unlock.contains(e.target)) return;
+  hold = { x: e.clientX, y: e.clientY, t: setTimeout(() => { cancelHold(); setLocked(false); }, HOLD) };
+  unlock.classList.add('holding');
+});
+addEventListener('pointermove', (e) => {
+  if (hold && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 40) cancelHold();
+});
+for (const type of ['pointerup', 'pointercancel']) {
+  addEventListener(type, (e) => { fingers.delete(e.pointerId); cancelHold(); });
+}
+$('player').addEventListener('contextmenu', (e) => e.preventDefault());
+$('player').addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+
+$('lock').onclick = () => setLocked(true);
+$('pause').onclick = () => {
+  if (!run) { renderHome(); return; }
+  if (run.paused) {
+    run.paused = false;
+    seek(run.at);
+    unlockAudio().catch(() => {});
+    keepAwake();
+    setLocked(true);
+  } else {
+    const pos = position();
+    run.paused = true;
+    seek(pos);
+    letSleep();
+  }
+  tick();
+};
+const jump = (to) => { seek(to); tick(); };
+$('skip').onclick = () => {
+  const i = position() < 0 ? -1 : phaseAt(run.phases, position());
+  jump(run.phases[i + 1]?.start ?? run.total);
+};
+$('prev').onclick = () => {
+  const pos = position();
+  const i = Math.max(0, phaseAt(run.phases, pos));
+  jump(pos - run.phases[i].start > 3 || i === 0 ? run.phases[i].start : run.phases[i - 1].start);
+};
+$('stop').onclick = () => {
+  if ($('stop').textContent === 'Encerrar') $('stop').textContent = 'Encerrar mesmo?';
+  else leave();
+};
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || !run) return;
+  cancelHold();
+  fingers.clear();
+  if (!run.paused) {
+    seek(position());
+    ctx?.resume?.().catch(() => {});
+    keepAwake();
+  }
+  tick();
+});
+
+$('resume-yes').onclick = () => { const s = pendingSession(); if (s) start(s.w, s); else renderHome(); };
+$('resume-no').onclick = () => { localStorage.removeItem('andamento'); renderHome(); };
+
+$('install').hidden = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+renderHome();
