@@ -19,7 +19,7 @@ test('avisa cada troca, a contagem 3 s antes e o fim', () => {
   const p = buildPhases(w);
   const c = buildCues(p);
   for (const x of p) {
-    assert.ok(c.some((q) => q.t === x.start && q.name === x.type));
+    assert.deepEqual(c.filter((q) => q.name === x.type && q.t >= x.start && q.t < x.end).map((q) => q.t), [x.start, x.start + 1.6]);
     assert.ok(c.some((q) => q.t === x.start - 3 && q.name === 'contagem'));
   }
   assert.deepEqual(c.at(-1), { t: 810, name: 'fim' });
@@ -28,7 +28,7 @@ test('avisa cada troca, a contagem 3 s antes e o fim', () => {
 
 test('bloco curto não recebe contagem por cima do aviso', () => {
   const c = buildCues(buildPhases({ warmup: 0, cooldown: 0, repeats: 1, blocks: [{ type: 'tiro', dur: 5 }, { type: 'caminhar', dur: 20 }] }));
-  assert.deepEqual(c.map((q) => q.t), [-3, 0, 5, 22, 25]);
+  assert.deepEqual(c.map((q) => q.t), [-3, 0, 1.6, 5, 6.6, 22, 25]);
 });
 
 test('troca de etapa exatamente no limite', () => {

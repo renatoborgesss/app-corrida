@@ -440,5 +440,13 @@ $('resume-yes').onclick = () => { const s = pendingSession(); if (s) start(s.w, 
 $('resume-no').onclick = () => { localStorage.removeItem('andamento'); renderHome(); };
 
 $('install').hidden = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+if ('serviceWorker' in navigator) {
+  const sw = navigator.serviceWorker;
+  const updating = !!sw.controller;
+  sw.register('sw.js').then((reg) => {
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && !run) reg.update().catch(() => {}); });
+  }).catch(() => {});
+  // Versão nova pronta: recarrega só na lista de treinos, nunca no meio de um treino ou edição.
+  sw.addEventListener('controllerchange', () => { if (updating && !$('home').hidden) location.reload(); });
+}
 renderHome();

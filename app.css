@@ -38,6 +38,7 @@ h2 { font-size: 24px; line-height: 1.2; font-weight: 700; }
 .strip span { background: var(--c); }
 .note { margin-top: 26px; }
 .note p { color: var(--soft); margin: 6px 0 12px; max-width: 34em; }
+#version { margin-top: 26px; color: var(--soft); font-size: 17px; }
 #resume { margin: 0 0 20px; padding: 16px; background: var(--correr); border-radius: 8px; }
 #resume p { color: var(--ink); font-weight: 700; margin-top: 0; }
 

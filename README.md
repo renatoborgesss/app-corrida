@@ -4,7 +4,7 @@ PWA para montar treinos de corrida, caminhada e tiro, com avisos por voz e bipe 
 
 - `core.js`: regras do treino (etapas, avisos, tempos). `app.js`: tela, som, trava. `sw.js`: uso sem internet.
 - Rodar: `npm start` e abrir `http://localhost:8080`. Testar: `npm test`.
-- Publicar: qualquer hospedagem estática com HTTPS. Não há build. Ao mudar arquivos, troque a versão em `sw.js`.
+- Publicar: qualquer hospedagem estática com HTTPS. Não há build. Ao mudar arquivos, troque a versão em `sw.js` e no rodapé do `index.html`.
 
 ## Limites no iPhone
 

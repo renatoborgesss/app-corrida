@@ -1,5 +1,5 @@
-// Troque a versão sempre que publicar arquivos novos.
-const CACHE = 'ritmo-v2';
+// Troque a versão aqui e no rodapé do index.html sempre que publicar arquivos novos.
+const CACHE = 'ritmo-v3';
 const FILES = [
   './', 'index.html', 'app.css', 'app.js', 'core.js', 'manifest.webmanifest',
   'fonts/barlow-condensed-latin-500-normal.woff2',

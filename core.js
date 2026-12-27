@@ -1,6 +1,7 @@
 // Regras do treino, sem tela nem som: fáceis de testar.
 export const LEAD = 5; // segundos de "prepare-se" antes do primeiro bloco
 const COUNTDOWN = 3;
+const REPEAT_AFTER = 1.6; // o aviso mais longo dura 1,5 s
 
 export const TYPES = {
   aquecer: 'Aquecer',
@@ -35,7 +36,8 @@ export function buildCues(phases) {
     const before = i === 0 ? LEAD : phases[i - 1].dur;
     if (before >= COUNTDOWN + 3) cues.push({ t: p.start - COUNTDOWN, name: 'contagem' });
     else if (i === 0) cues.push({ t: -COUNTDOWN, name: 'contagem' });
-    cues.push({ t: p.start, name: p.type });
+    // Aviso da troca toca duas vezes, para não se perder no meio da música.
+    cues.push({ t: p.start, name: p.type }, { t: p.start + REPEAT_AFTER, name: p.type });
   });
   const last = phases[phases.length - 1];
   if (last.dur >= COUNTDOWN + 3) cues.push({ t: last.end - COUNTDOWN, name: 'contagem' });
