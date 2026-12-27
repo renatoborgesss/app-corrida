@@ -113,8 +113,16 @@ function moreButton(w, className) {
     openMenu = openMenu === w.id ? null : w.id;
     document.querySelectorAll('#home .opts').forEach((o) => { o.hidden = o.id !== `op-${openMenu}`; });
     document.querySelectorAll('#home [aria-expanded]').forEach((x) => x.setAttribute('aria-expanded', x === more && openMenu === w.id));
+    if (openMenu) clearDock($(`op-${w.id}`));
   };
   return more;
+}
+
+/** Rola a tela se o menu aberto ficar atrás da barra de abas, do treino em andamento ou do aviso. */
+function clearDock(menu) {
+  const tops = ['tabs', 'mini', 'notice'].map((id) => $(id).getBoundingClientRect()).filter((b) => b.height).map((b) => b.top);
+  const over = menu.getBoundingClientRect().bottom + 12 - Math.min(innerHeight, ...tops);
+  if (over > 0) scrollBy({ top: over });
 }
 
 function renderPicker() {
@@ -1002,9 +1010,12 @@ function finish(plannedOnly) {
 let noticeTimer;
 /** Aviso no topo da lista, com um botão opcional. */
 function notice(text, action, run) {
-  const clear = () => $('notice').replaceChildren();
+  // O aviso cobre o fim da página: reserva a altura dele para a lista poder rolar até o fim.
+  const reserve = () => document.body.style.setProperty('--notice', `${$('notice').offsetHeight}px`);
+  const clear = () => { $('notice').replaceChildren(); reserve(); };
   $('notice').replaceChildren(el('span', { textContent: text }),
     ...(action ? [el('button', { className: 'btn', textContent: action, onclick: () => { clear(); run(); } })] : []));
+  reserve();
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(clear, 10000);
 }
