@@ -94,11 +94,39 @@ export function fmtPace(sec) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
+const MAX_POINTS = 50000;
 const inRange = (v, lo, hi) => Number.isFinite(v) && v >= lo && v <= hi;
+
+const MAX_TEXT = 900000; // letras: um documento do Firestore aceita até 1 MiB
+
+/** Rota em texto curto para a conta: diferenças entre pontos vizinhos, com 6 casas nas coordenadas. */
+export function packPoints(points) {
+  let last = [0, 0, 0, 0];
+  const text = points.map(([t, lat, lon, seg]) => {
+    const now = [t, Math.round(lat * 1e6), Math.round(lon * 1e6), seg];
+    const step = now.map((v, i) => v - last[i]).join();
+    last = now;
+    return step;
+  }).join(';');
+  // Longa demais: guarda um ponto sim, um não. A rota do aparelho continua inteira.
+  return text.length <= MAX_TEXT && points.length <= MAX_POINTS ? text : packPoints(points.filter((_, i) => i % 2 === 0));
+}
+
+/** Desfaz `packPoints`. Devolve null se o texto não for uma rota. */
+export function unpackPoints(text) {
+  if (typeof text !== 'string' || !text) return null;
+  const at = [0, 0, 0, 0];
+  return cleanPoints(text.split(';').map((step) => {
+    const d = step.split(',').map(Number);
+    if (d.length !== 4) return null;
+    d.forEach((v, i) => { at[i] += v; });
+    return [at[0], at[1] / 1e6, at[2] / 1e6, at[3]];
+  }));
+}
 
 /** Confere uma rota vinda de arquivo e devolve só os campos conhecidos, ou null. */
 export function cleanPoints(points) {
-  if (!Array.isArray(points) || points.length > 50000) return null;
+  if (!Array.isArray(points) || points.length > MAX_POINTS) return null;
   const ok = points.every((p) => Array.isArray(p) && p.length === 4 && inRange(p[0], 0, 172800)
     && inRange(p[1], -90, 90) && inRange(p[2], -180, 180) && Number.isInteger(p[3]) && p[3] >= 0);
   return ok ? points.map((p) => [...p]) : null;

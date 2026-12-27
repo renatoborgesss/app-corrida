@@ -1,4 +1,4 @@
-// Rotas guardadas só neste aparelho, no IndexedDB. O localStorage é pequeno demais para elas.
+// Rotas neste aparelho, no IndexedDB. A conta recebe uma cópia depois. O localStorage é pequeno demais para elas.
 let opening;
 function open() {
   opening ??= new Promise((ok, fail) => {

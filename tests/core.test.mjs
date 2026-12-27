@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildPhases, buildCues, totalOf, phaseAt, fmt, addSpan, openEnded, monthSummary, mergeLogs, mergeWorkouts, pinnedFirst, copyName, MODELS, applyRemote } from '../core.js';
+import { buildPhases, buildCues, totalOf, phaseAt, fmt, addSpan, openEnded, monthSummary, mergeLogs, mergeWorkouts, pinnedFirst, copyName, MODELS, applyWorkouts, unsentWorkout, applyRemote } from '../core.js';
 
 const w = { warmup: 60, cooldown: 30, repeats: 2, blocks: [{ type: 'correr', dur: 120 }, { type: 'caminhar', dur: 60 }, { type: 'tiro', dur: 180 }] };
 
@@ -109,4 +109,39 @@ test('tempo extra soma no tipo do último bloco', () => {
   const p = buildPhases({ warmup: 0, cooldown: 0, repeats: 1, blocks: [{ type: 'correr', dur: 60 }, { type: 'caminhar', dur: 30 }] });
   assert.deepEqual(addSpan(openEnded(p), 0, 150, {}), { correr: 60, caminhar: 90 });
   assert.equal(p.at(-1).end, 90);
+});
+
+const plan = (id, more = {}) => ({ id, name: id, warmup: 0, cooldown: 0, repeats: 1, blocks: [{ type: 'correr', dur: 60 }], ...more });
+const inCloud = (id, more = {}) => plan(id, { pos: 1, at: 100, ...more });
+const join = (local, remote) => applyWorkouts(local, remote, 'eu', () => 'novo');
+
+test('treinos montados antes da conta vão para ela, sem repetir', () => {
+  const out = join([plan('a'), plan('b')], [inCloud('b')]);
+  assert.deepEqual(out.map((w) => [w.id, unsentWorkout(w, 'eu')]), [['a', true], ['b', false]]);
+});
+
+test('mesmo treino com conteúdo diferente antes da conta: ficam os dois', () => {
+  const out = join([plan('a', { repeats: 5 })], [inCloud('a')]);
+  assert.deepEqual(out.map((w) => [w.name, w.repeats, unsentWorkout(w, 'eu')]), [['a', 1, false], ['a 2', 5, true]]);
+});
+
+test('vale a mudança mais recente de um treino montado', () => {
+  const mine = (at) => [plan('a', { repeats: 5, at, up: 'eu', dirty: true })];
+  assert.equal(join(mine(200), [inCloud('a')])[0].repeats, 5);
+  assert.equal(join(mine(50), [inCloud('a')])[0].repeats, 1);
+});
+
+test('treino montado excluído em outro aparelho sai daqui, exceto se mudou aqui', () => {
+  assert.deepEqual(join([plan('a', { at: 1, up: 'eu' })], []), []);
+  assert.equal(join([plan('a', { at: 1, up: 'eu', dirty: true })], []).length, 1);
+});
+
+test('exemplos do app dão lugar aos treinos da conta e só sobem se ela estiver vazia', () => {
+  assert.deepEqual(join([plan('x', { sample: true })], [inCloud('a')]).map((w) => w.id), ['a']);
+  assert.equal(unsentWorkout(join([plan('x', { sample: true })], [])[0], 'eu'), true);
+});
+
+test('treino de outra conta não é enviado, e o inválido da conta é ignorado', () => {
+  const out = join([plan('a', { at: 1, up: 'outra', dirty: true })], [inCloud('b', { repeats: 0 })]);
+  assert.deepEqual(out.map((w) => [w.id, unsentWorkout(w, 'eu')]), [['a', false]]);
 });

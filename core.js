@@ -136,9 +136,56 @@ export function mergeWorkouts(current, incoming) {
   if (!Array.isArray(incoming)) return current;
   const ids = new Set(current.map((w) => w.id));
   const fresh = incoming.filter((w) => validWorkout(w) && !ids.has(w.id) && ids.add(w.id));
-  return [...current, ...fresh.map(({ id, name, warmup, cooldown, repeats, blocks, pin }) => ({
-    id, name: name.slice(0, 40), warmup, cooldown, repeats, blocks: blocks.map(({ type, dur }) => ({ type, dur })), ...(pin === true && { pin }),
-  }))];
+  return [...current, ...fresh.map(cleanWorkout)];
+}
+
+/** Só o treino em si, sem as marcas de envio para a conta. */
+export const cleanWorkout = ({ id, name, warmup, cooldown, repeats, blocks, pin }) => ({
+  id, name: name.slice(0, 40), warmup, cooldown, repeats, blocks: blocks.map(({ type, dur }) => ({ type, dur })), ...(pin === true && { pin }),
+});
+
+/** Ordena pela posição. Quem ainda não tem uma entra logo depois do vizinho de cima. */
+export function placeWorkouts(list) {
+  let last = 0;
+  return list.map((w) => {
+    last = Number.isFinite(w.pos) ? w.pos : last + 1;
+    return { ...w, pos: last };
+  }).sort((a, b) => a.pos - b.pos || (a.id < b.id ? -1 : 1));
+}
+
+/** Falta enviar este treino montado para a conta `uid`? Exemplos nunca mexidos não contam. */
+export const unsentWorkout = (w, uid) => !w.sample && (w.up ? w.up === uid && !!w.dirty : true);
+
+/**
+ * Junta os treinos montados do aparelho com os da conta `uid`.
+ * Marcas do aparelho: `up` (conta que já tem o treino), `dirty` (mudou depois do envio),
+ * `at` (hora da última mudança) e `sample` (exemplo que veio com o app).
+ * Mudou nos dois lados: vale a mudança mais recente.
+ */
+export function applyWorkouts(local, remote, uid, newId) {
+  const there = new Map(remote.filter((r) => validWorkout(r) && Number.isFinite(r.pos) && Number.isInteger(r.at))
+    .map((r) => [r.id, { ...cleanWorkout(r), pos: r.pos, at: r.at, up: uid }]));
+  // Conta com treinos: os exemplos do app dão lugar a eles.
+  const mine = there.size ? local.filter((w) => !w.sample) : local.map(({ sample, ...w }) => w);
+  const names = [...mine, ...there.values()].map((w) => w.name);
+  const same = (a, b) => JSON.stringify(cleanWorkout(a)) === JSON.stringify(cleanWorkout(b));
+  const out = [];
+  for (const w of mine) {
+    const r = there.get(w.id);
+    there.delete(w.id);
+    if (!r) {
+      // Enviado antes e ausente na conta: foi excluído em outro aparelho.
+      if (w.up !== uid || w.dirty) out.push(w);
+    } else if ((w.up && !(w.up === uid && w.dirty)) || same(w, r)) out.push(r);
+    else if (w.at) out.push(w.at > r.at ? w : r);
+    else {
+      // De antes da conta, com o mesmo id e conteúdo diferente: ficam os dois.
+      const name = copyName(w.name, names);
+      names.push(name);
+      out.push(r, { ...cleanWorkout(w), id: newId(), name, pos: r.pos });
+    }
+  }
+  return placeWorkouts([...out, ...there.values()]);
 }
 
 /** Os fixados vêm primeiro; dentro de cada grupo vale a ordem da lista. */

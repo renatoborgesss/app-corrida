@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createTrack, meters, fmtKm, fmtPace, cleanPoints } from '../gps.js';
+import { createTrack, meters, fmtKm, fmtPace, cleanPoints, packPoints, unpackPoints } from '../gps.js';
 
 const LAT = -23.55;
 const LON = -46.63;
@@ -99,4 +99,17 @@ test('escreve distância e ritmo', () => {
 test('recusa rota estragada', () => {
   assert.deepEqual(cleanPoints([[0, 1, 2, 0]]), [[0, 1, 2, 0]]);
   for (const bad of [null, [[0, 91, 0, 0]], [['0', 1, 2, 0]], [[0, 1, 2]], [[0, 1, 2, 0.5]]]) assert.equal(cleanPoints(bad), null);
+});
+
+test('rota vai e volta da conta sem mudar', () => {
+  const points = [[0, -23.550123, -46.630456, 0], [5, -23.550001, -46.6305, 0], [40, 10.5, 179.999999, 1]];
+  assert.deepEqual(unpackPoints(packPoints(points)), points);
+  for (const bad of ['', 'x', '1,2', '1,2,3,4,5', '0,99000000,0,0', null]) assert.equal(unpackPoints(bad), null);
+});
+
+test('rota enorme cabe em um documento da conta', () => {
+  const points = Array.from({ length: 120000 }, (_, i) => [i, -23.5 - i / 1e5, -46.6 + i / 1e5, 0]);
+  const text = packPoints(points);
+  assert.ok(text.length <= 900000);
+  assert.ok(unpackPoints(text).length >= 30000);
 });

@@ -1,5 +1,5 @@
-import { LEAD, TYPES, buildPhases, buildCues, totalOf, phaseAt, fmt, addSpan, openEnded, monthSummary, mergeLogs, mergeWorkouts, pinnedFirst, copyName, MODELS, applyRemote } from './core.js';
-import { createTrack, fmtKm, fmtPace, cleanPoints, GAP } from './gps.js';
+import { LEAD, TYPES, buildPhases, buildCues, totalOf, phaseAt, fmt, addSpan, openEnded, monthSummary, mergeLogs, mergeWorkouts, cleanWorkout, placeWorkouts, unsentWorkout, applyWorkouts, pinnedFirst, copyName, MODELS, applyRemote } from './core.js';
+import { createTrack, fmtKm, fmtPace, cleanPoints, packPoints, unpackPoints, GAP } from './gps.js';
 import { saveTrack, loadTrack, allTracks, dropTrack } from './tracks.js';
 import { connect } from './cloud.js';
 
@@ -15,17 +15,17 @@ const load = (k, fallback) => {
 const save = (k, v) => {
   try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* sem armazenamento: segue só na memória */ }
 };
-const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
 const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 
 /* ---------- Treinos ---------- */
 const B = (type, dur) => ({ type, dur });
-let workouts = load('treinos', null) ?? [
+let workouts = placeWorkouts(load('treinos', null) ?? [
   { id: 'iniciante', name: 'Primeiras corridas', warmup: 300, blocks: [B('correr', 60), B('caminhar', 120)], repeats: 7, cooldown: 240 },
   { id: 'corrida-tiro', name: 'Corrida com tiro', warmup: 300, blocks: [B('correr', 120), B('caminhar', 60), B('tiro', 180), B('caminhar', 60)], repeats: 3, cooldown: 300 },
   { id: 'teste', name: 'Teste rápido', warmup: 0, blocks: [B('correr', 15), B('caminhar', 10), B('tiro', 10)], repeats: 1, cooldown: 0 },
-];
+].map((w) => ({ ...w, sample: true })));
 
 function strip(box, phases) {
   box.querySelectorAll('span').forEach((n) => n.remove());
@@ -48,34 +48,52 @@ function show(id) {
   showMini();
 }
 
-const saveWorkouts = () => save('treinos', workouts);
+const saveWorkouts = () => { workouts = placeWorkouts(workouts); save('treinos', workouts); };
+/** Marca a mudança, para a conta receber e os outros aparelhos saberem qual é a mais nova. */
+const changed = ({ sample, ...w }) => ({ ...w, at: Date.now(), dirty: true });
 let openMenu = null; // id do treino com as opções abertas
 
 function duplicate(w) {
-  const { pin, ...rest } = structuredClone(w);
-  const copy = { ...rest, id: uid(), name: copyName(w.name, workouts.map((x) => x.name)) };
-  workouts.splice(workouts.indexOf(w) + 1, 0, copy);
+  const { pin, ...rest } = cleanWorkout(w);
+  const at = workouts.findIndex((x) => x.id === w.id);
+  const next = workouts[at + 1];
+  const copy = changed({ ...rest, id: newId(), name: copyName(w.name, workouts.map((x) => x.name)), pos: next ? (w.pos + next.pos) / 2 : w.pos + 1 });
+  workouts.push(copy);
   saveWorkouts();
   renderHome();
+  sync();
   notice(`Treino “${copy.name}” criado.`, 'Editar', () => openEditor(copy));
 }
 
 function removeWorkout(w) {
-  const at = workouts.findIndex((x) => x.id === w.id);
-  const [gone] = workouts.splice(at, 1);
+  const gone = workouts.find((x) => x.id === w.id);
+  if (!gone) { renderHome(); return; }
+  workouts = workouts.filter((x) => x !== gone);
   saveWorkouts();
+  const owner = gone.up ?? account?.uid;
+  if (owner) forget('workouts', gone.id, owner);
   renderHome();
+  sync();
   notice(`Treino “${gone.name}” excluído.`, 'Desfazer', () => {
-    workouts.splice(at, 0, gone);
+    const { up, ...again } = gone;
+    removed = removed.filter((r) => r.id !== gone.id);
+    save('apagados', removed);
+    workouts.push(changed(again));
     saveWorkouts();
     renderHome();
+    sync();
   });
 }
 
 function togglePin(w) {
-  if (w.pin) delete w.pin; else w.pin = true;
+  workouts = workouts.map((x) => {
+    if (x.id !== w.id) return x;
+    const { pin, ...rest } = x;
+    return changed(pin ? rest : { ...rest, pin: true });
+  });
   saveWorkouts();
   renderHome();
+  sync();
 }
 
 function options(w) {
@@ -106,14 +124,14 @@ function renderPicker() {
     const bar = el('div', { className: 'strip' });
     strip(bar, phases);
     const { about, ...w } = m;
-    return el('li', {}, el('button', { className: 'model', onclick: () => openEditor({ ...structuredClone(w), id: uid() }, true) },
+    return el('li', {}, el('button', { className: 'model', onclick: () => openEditor({ ...structuredClone(w), id: newId() }, true) },
       el('span', { className: 'head' }, el('b', { textContent: m.name }), el('span', { textContent: fmt(totalOf(phases)) })),
       el('span', { className: 'about', textContent: about }), bar, el('span', { className: 'sum', textContent: summary(m) })));
   }));
   show('picker');
 }
 
-function renderHome() {
+function renderList() {
   $('empty').hidden = workouts.length > 0;
   $('list').replaceChildren(...pinnedFirst(workouts).map((w) => {
     const phases = buildPhases(w);
@@ -130,6 +148,10 @@ function renderHome() {
         moreButton(w)),
       options(w));
   }));
+}
+
+function renderHome() {
+  renderList();
   const s = run ? null : savedSession();
   $('resume').hidden = !s;
   if (s) {
@@ -146,13 +168,13 @@ function renderMonth() {
   const now = new Date();
   $('month-name').textContent = monthName(now.getFullYear(), now.getMonth());
   $('month-count').textContent = countText(monthSummary(logs, now.getFullYear(), now.getMonth()).count);
-  const waiting = logs.some((i) => !i.up);
-  $('month-where').textContent = !account ? 'Salvo só neste aparelho'
-    : waiting || removed.length ? 'Falta enviar para a sua conta' : 'Salvo na sua conta';
+  $('month-where').textContent = !account ? 'Salvo só neste aparelho. Entre na conta em “Ver registro”'
+    : unsent(account.uid) ? 'Falta enviar para a sua conta' : 'Tudo salvo na sua conta';
 }
 
 /* ---------- Registro ----------
-   Fica só neste aparelho. Cada item: { id, start (ms), name, done: {tipo: segundos}, completed }. */
+   Cada item: { id, start (ms), name, done: {tipo: segundos}, completed, gps? }.
+   Marcas do aparelho: `up` (conta que já tem o treino) e `route` (conta que já tem a rota). */
 const MIN_LOG = 60; // menos de 1 minuto não conta como treino
 let logs = load('registros', { v: 1, items: [] }).items;
 let view = null; // mês aberto na tela de registro
@@ -162,8 +184,19 @@ const monthName = (y, m) => cap(new Date(y, m, 1).toLocaleDateString('pt-BR', { 
 const countText = (n) => `${n} ${n === 1 ? 'treino' : 'treinos'}`;
 const sum = (done) => Object.values(done).reduce((a, b) => a + b, 0);
 const saveLogs = () => save('registros', { v: 1, items: logs });
+// Ajustes: `at` é a hora da última mudança (0 se nunca mexeu) e `up` a conta que já os tem.
+let prefs = load('ajustes', null) ?? { gps: load('gps', true), at: load('gps', null) === null ? 0 : 1 };
+function setPrefs(next) {
+  prefs = next;
+  save('ajustes', prefs);
+  $('use-gps').checked = prefs.gps;
+}
 let account = load('conta', null); // { uid, email } de quem entrou
-let removed = load('apagados', []); // [{ id, uid }] ainda não apagados na conta
+let removed = load('apagados', []); // [{ kind, id, uid }] ainda não apagados na conta
+function forget(kind, id, owner) {
+  removed.push({ kind, id, uid: owner });
+  save('apagados', removed);
+}
 
 /** Devolve o item gravado, ou null se foi curto demais. */
 function record({ w, startedAt, done, completed, id, track, atEnd }, plannedOnly = false) {
@@ -176,15 +209,19 @@ function record({ w, startedAt, done, completed, id, track, atEnd }, plannedOnly
   const gps = cutAt ? atEnd.gps : track?.summary();
   const route = gps && track.save();
   if (route && cutAt) route.points.length = Math.min(route.points.length, atEnd.points);
-  if (gps) saveTrack(id, route).then(readRoutes, routeFailed);
   const item = {
-    id: id ?? uid(), start: startedAt, name: w.name, completed,
+    id: id ?? newId(), start: startedAt, name: w.name, completed,
     done: Object.fromEntries(Object.entries(done).map(([k, v]) => [k, Math.min(86400, Math.round(v))])),
     ...(gps && { gps }),
   };
   logs.push(item);
   saveLogs();
   navigator.storage?.persist?.().catch(() => {});
+  if (gps) {
+    // A rota só sobe depois de inteira no aparelho.
+    writing.add(id);
+    saveTrack(id, route).then(readRoutes, routeFailed).finally(() => { writing.delete(id); sync(); });
+  }
   sync();
   return item;
 }
@@ -216,7 +253,7 @@ function renderLog(y, m) {
     del.onclick = () => {
       if (del.textContent === 'Apagar') { del.textContent = 'Apagar mesmo?'; return; }
       const gone = logs.find((x) => x.id === it.id);
-      if (gone?.up) { removed.push({ id: it.id, uid: gone.up }); save('apagados', removed); }
+      if (gone?.up) forget('runs', it.id, gone.up);
       logs = logs.filter((x) => x.id !== it.id);
       dropTrack(it.id).catch(() => {});
       saveLogs();
@@ -254,7 +291,7 @@ const readRoutes = () => allTracks().then((all) => {
 
 $('export').onclick = async () => {
   $('backup-msg').textContent = routes ? '' : 'Não consegui ler as rotas. A cópia vai sem elas.';
-  const file = new File([JSON.stringify({ app: 'ritmo', v: 2, items: logs.map(({ up, ...i }) => i), workouts, routes: routes ?? [] })], 'ritmo-registro.json', { type: 'application/json' });
+  const file = new File([JSON.stringify({ app: 'ritmo', v: 2, items: logs.map(({ up, route, ...i }) => i), workouts: workouts.map(cleanWorkout), routes: routes ?? [] })], 'ritmo-registro.json', { type: 'application/json' });
   if (navigator.canShare?.({ files: [file] })) {
     await navigator.share({ files: [file] }).catch(() => {});
   } else {
@@ -277,7 +314,7 @@ $('import-file').onchange = async () => {
     // Aparelho novo: os treinos de exemplo dão lugar aos da cópia.
     const plans = workouts.length;
     const mine = mergeWorkouts(load('treinos', null) ?? [], data.workouts);
-    if (mine.length) { workouts = mine; save('treinos', workouts); }
+    if (mine.length) { workouts = mine; saveWorkouts(); }
     let lost = 0;
     const known = new Set(logs.map((i) => i.id));
     const here = new Set((await allTracks().catch(() => [])).map((t) => t.id));
@@ -287,7 +324,7 @@ $('import-file').onchange = async () => {
       if (points) await saveTrack(r.id, { points }).catch(() => { lost++; }); else lost++;
     }
     readRoutes();
-    const back = new Set(logs.map((i) => i.id));
+    const back = new Set([...logs, ...workouts].map((i) => i.id));
     removed = removed.filter((i) => !back.has(i.id));
     save('apagados', removed);
     renderLog(view.y, view.m);
@@ -316,25 +353,129 @@ function reach() {
     cloud = c;
     renderAccount();
   }, (e) => {
-    $('acc-msg').textContent = 'Sem conexão com a conta agora. O registro continua salvo neste aparelho.';
+    $('acc-msg').textContent = 'Sem conexão com a conta agora. Tudo continua salvo neste aparelho.';
     renderAccount();
     throw e;
   });
 }
 
 function renderAccount() {
-  $('acc-text').textContent = account ? `Conta: ${account.email}` : 'Entre para guardar os treinos na sua conta e ver em outros aparelhos.';
+  $('acc-text').textContent = account ? `Conta: ${account.email}` : 'Entre para guardar treinos, registro, rotas e ajustes na sua conta e ver em outros aparelhos.';
   $('acc-in').hidden = !!account;
   $('acc-in').disabled = !cloud;
   $('acc-out').hidden = !account;
   $('acc-out').disabled = !cloud;
-  $('acc-wipe').hidden = !!account || !left || !logs.some((i) => i.up === left);
+  $('acc-wipe').hidden = !!account || !left || ![...logs, ...workouts].some((i) => i.up === left);
 }
 
 /** Atualiza só o que está na tela, sem mexer na rolagem. */
 function refresh() {
   renderMonth();
   if (!$('log').hidden) renderLog(view.y, view.m);
+}
+
+const writing = new Set(); // rotas ainda sendo gravadas no aparelho
+const lost = new Set(); // rotas que não estão nem aqui nem na conta
+
+const routeUnsent = (i, uid) => !!i.gps && i.up === uid && i.route !== uid && !lost.has(i.id);
+
+/** Falta enviar alguma coisa deste aparelho para a conta? */
+const unsent = (uid) => logs.some((i) => !i.up || routeUnsent(i, uid)) || workouts.some((w) => unsentWorkout(w, uid))
+  || removed.some((r) => r.uid === uid) || (prefs.at > 0 && prefs.up !== uid);
+
+/** Envia um item. A recusa da conta não pode travar os seguintes; a falta de rede para tudo. */
+async function send(request, id) {
+  try { await request; return true; } catch (e) {
+    if (!['permission-denied', 'invalid-argument'].includes(e.code)) throw e;
+    console.warn('recusado', id, e.code);
+    return false;
+  }
+}
+
+/** O que foi apagado aqui durante a espera não volta. */
+async function fetchKind(uid, kind, current) {
+  const before = current().map((i) => i.id);
+  const remote = await cloud.list(uid, kind);
+  const now = new Set(current().map((i) => i.id));
+  const gone = new Set([...removed.map((i) => i.id), ...before.filter((id) => !now.has(id))]);
+  return remote.filter((i) => !gone.has(i.id));
+}
+
+async function syncRemoved(uid) {
+  for (const r of removed.filter((i) => i.uid === uid)) {
+    await cloud.remove(uid, r.kind ?? 'runs', r.id);
+    removed = removed.filter((i) => i !== r);
+    save('apagados', removed);
+  }
+}
+
+async function syncRuns(uid) {
+  const remote = await fetchKind(uid, 'runs', () => logs);
+  const before = logs;
+  logs = applyRemote(logs, remote, uid);
+  saveLogs();
+  // Apagado em outro aparelho: a rota daqui sai junto.
+  const stay = new Set(logs.map((i) => i.id));
+  before.forEach(({ id }) => { if (!stay.has(id)) dropTrack(id).catch(() => {}); });
+  let refused = 0;
+  for (const { id, start, name, done, completed, gps } of logs.filter((i) => !i.up)) {
+    if (!await send(cloud.put(uid, 'runs', id, { start, name, done, completed, ...(gps && { gps }) }), id)) { refused++; continue; }
+    if (logs.some((i) => i.id === id)) logs = logs.map((i) => (i.id === id ? { ...i, up: uid } : i));
+    else { forget('runs', id, uid); syncAgain = true; }
+    saveLogs();
+  }
+  return refused;
+}
+
+async function syncWorkouts(uid) {
+  const remote = await fetchKind(uid, 'workouts', () => workouts);
+  const before = JSON.stringify(workouts.map(cleanWorkout));
+  workouts = applyWorkouts(workouts, remote, uid, newId);
+  saveWorkouts();
+  if (!$('home').hidden && JSON.stringify(workouts.map(cleanWorkout)) !== before) renderList();
+  let refused = 0;
+  for (const w of workouts.filter((i) => unsentWorkout(i, uid))) {
+    const { id, ...data } = cleanWorkout(w);
+    const at = w.at ?? Date.now();
+    if (!await send(cloud.put(uid, 'workouts', id, { ...data, pos: w.pos, at }), id)) { refused++; continue; }
+    // Mudou de novo durante o envio: continua marcado para a próxima vez.
+    workouts = workouts.map((i) => (i.id === id ? { ...i, at: i.at ?? at, up: uid, dirty: i.at !== w.at } : i));
+    saveWorkouts();
+  }
+  return refused;
+}
+
+async function syncPrefs(uid) {
+  const remote = (await cloud.list(uid, 'settings')).find((d) => d.id === 'app');
+  if (remote && remote.at >= prefs.at) setPrefs({ gps: remote.gps === true, at: remote.at, up: uid });
+  else if (prefs.at) {
+    const { gps, at } = prefs;
+    if (!await send(cloud.put(uid, 'settings', 'app', { gps, at }), 'app')) return 1;
+    if (prefs.at === at) setPrefs({ gps, at, up: uid });
+  }
+  return 0;
+}
+
+/** Envia as rotas que só estão aqui e traz as que só estão na conta. */
+async function syncRoutes(uid) {
+  let refused = 0;
+  for (const { id } of logs.filter((i) => routeUnsent(i, uid))) {
+    if (writing.has(id)) continue;
+    let here;
+    try { here = await loadTrack(id); } catch { continue; }
+    if (here?.points?.length) {
+      if (!await send(cloud.putRoute(uid, id, packPoints(here.points)), id)) { refused++; continue; }
+    } else {
+      const points = unpackPoints(await cloud.getRoute(uid, id));
+      if (!points) { lost.add(id); continue; }
+      if (!logs.some((i) => i.id === id)) continue;
+      try { await saveTrack(id, { points }); } catch { continue; }
+    }
+    logs = logs.map((i) => (i.id === id ? { ...i, route: uid } : i));
+    saveLogs();
+  }
+  if (!$('log').hidden) readRoutes();
+  return refused;
 }
 
 async function sync() {
@@ -345,34 +486,9 @@ async function sync() {
     if (!cloud) await reach();
     const uid = cloudUser?.uid;
     if (!uid) return;
-    for (const r of removed.filter((i) => i.uid === uid)) {
-      await cloud.remove(uid, r.id);
-      removed = removed.filter((i) => i !== r);
-      save('apagados', removed);
-    }
-    const before = new Set(logs.map((i) => i.id));
-    const remote = await cloud.list(uid);
-    // O que foi apagado aqui durante a espera não volta.
-    const gone = new Set([...removed.map((i) => i.id), ...[...before].filter((id) => !logs.some((i) => i.id === id))]);
-    logs = applyRemote(logs, remote.filter((i) => !gone.has(i.id)), uid);
-    saveLogs();
-    // Apagado em outro aparelho: a rota daqui sai junto.
-    const stay = new Set(logs.map((i) => i.id));
-    before.forEach((id) => { if (!stay.has(id)) dropTrack(id).catch(() => {}); });
-    let refused = 0;
-    for (const item of logs.filter((i) => !i.up)) {
-      try { await cloud.put(uid, item); } catch (e) {
-        // Item recusado pela conta não pode travar os seguintes; falta de rede para tudo.
-        if (!['permission-denied', 'invalid-argument'].includes(e.code)) throw e;
-        console.warn('recusado', item.id, e.code);
-        refused++;
-        continue;
-      }
-      if (logs.some((i) => i.id === item.id)) logs = logs.map((i) => (i.id === item.id ? { ...i, up: uid } : i));
-      else { removed.push({ id: item.id, uid }); save('apagados', removed); syncAgain = true; }
-      saveLogs();
-    }
-    $('acc-msg').textContent = refused ? `A conta recusou ${countText(refused)}. Continua salvo neste aparelho.` : '';
+    await syncRemoved(uid);
+    const refused = await syncRuns(uid) + await syncWorkouts(uid) + await syncPrefs(uid) + await syncRoutes(uid);
+    $('acc-msg').textContent = refused ? `A conta recusou ${refused} ${refused === 1 ? 'item' : 'itens'}. Continua salvo neste aparelho.` : '';
   } catch (e) {
     console.warn('sync', e);
     $('acc-msg').textContent = 'Não consegui falar com a conta agora. Tento de novo quando você voltar ao app com internet.';
@@ -405,21 +521,30 @@ $('acc-out').onclick = () => {
   const who = account?.uid;
   cloud.signOut().then(() => {
     left = who;
-    $('acc-wipe').textContent = 'Apagar os treinos deste aparelho';
-    $('acc-msg').textContent = 'Você saiu. Os treinos e as rotas continuam neste aparelho.';
+    $('acc-wipe').textContent = 'Apagar os dados deste aparelho';
+    $('acc-msg').textContent = 'Você saiu. Uma cópia dos dados continua neste aparelho.';
     renderAccount();
   }, () => { $('acc-msg').textContent = 'Não consegui sair agora.'; });
 };
-$('acc-wipe').onclick = () => {
+$('acc-wipe').onclick = async () => {
   const b = $('acc-wipe');
-  if (b.textContent !== 'Apagar mesmo? As rotas só existem aqui') { b.textContent = 'Apagar mesmo? As rotas só existem aqui'; return; }
-  const gone = logs.filter((i) => i.up === left);
-  logs = logs.filter((i) => i.up !== left);
+  const ask = 'Apagar mesmo? Continua na sua conta';
+  if (b.textContent !== ask) { b.textContent = ask; return; }
+  const who = left;
+  // Só sai daqui o que a conta já tem.
+  const tracks = await allTracks().then((all) => new Set(all.map((t) => t.id)), () => null);
+  const safe = (i) => i.up === who && (!i.gps || i.route === who || (tracks && !tracks.has(i.id)));
+  const gone = logs.filter(safe);
+  logs = logs.filter((i) => !safe(i));
   saveLogs();
   gone.forEach((i) => dropTrack(i.id).catch(() => {}));
+  workouts = workouts.filter((w) => w.up !== who || w.dirty);
+  saveWorkouts();
   left = null;
   refresh();
-  $('acc-msg').textContent = 'Treinos apagados deste aparelho. Os que já estavam na sua conta continuam lá.';
+  $('acc-msg').textContent = logs.length || workouts.some((w) => !w.sample)
+    ? 'Apagado deste aparelho o que já estava na sua conta. O que ainda não foi enviado continua aqui.'
+    : 'Apagado deste aparelho. Continua tudo na sua conta.';
 };
 addEventListener('online', () => sync());
 document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
@@ -431,7 +556,7 @@ let back = null; // para onde o Cancelar volta
 /** `fresh`: o treino veio de um modelo e ainda não está na lista. */
 function openEditor(w, fresh = !w) {
   draft = w ? structuredClone(w)
-    : { id: uid(), name: '', warmup: 300, blocks: [B('correr', 120), B('caminhar', 60)], repeats: 5, cooldown: 300 };
+    : { id: newId(), name: '', warmup: 300, blocks: [B('correr', 120), B('caminhar', 60)], repeats: 5, cooldown: 300 };
   $('ed-title').textContent = fresh ? 'Novo treino' : 'Editar treino';
   $('name').value = draft.name;
   $('del').hidden = fresh;
@@ -506,10 +631,12 @@ $('form').onsubmit = (e) => {
     return;
   }
   draft.name = $('name').value.trim() || 'Meu treino';
-  const i = workouts.findIndex((w) => w.id === draft.id);
-  if (i < 0) workouts.unshift(draft); else workouts[i] = draft;
+  const now = workouts.find((w) => w.id === draft.id);
+  const edited = changed({ ...now, ...cleanWorkout(draft), pos: now?.pos ?? (workouts[0]?.pos ?? 1) - 1 });
+  workouts = now ? workouts.map((w) => (w === now ? edited : w)) : [edited, ...workouts];
   saveWorkouts();
   renderHome();
+  sync();
   notice(`Treino “${draft.name}” salvo.`);
 };
 $('del').onclick = () => removeWorkout(draft);
@@ -602,7 +729,7 @@ async function testSound() {
     log.estadoSessao = session?.state ?? '-';
   }
   log.nivel = peak.toFixed(2);
-  report = `Ritmo v8 | ${Object.entries(log).map(([k, v]) => `${k}: ${v}`).join(' | ')} | instalado: ${standalone} | ${navigator.userAgent}`;
+  report = `Ritmo v9 | ${Object.entries(log).map(([k, v]) => `${k}: ${v}`).join(' | ')} | instalado: ${standalone} | ${navigator.userAgent}`;
   $('diag').textContent = report;
   $('diag-box').hidden = false;
   if (!ok || peak < 0.05) {
@@ -638,8 +765,8 @@ function letSleep() {
    O navegador só entrega posição com o app visível, por isso a tela fica acesa. */
 let watch = null;
 let gpsError = '';
-$('use-gps').checked = load('gps', true);
-$('use-gps').onchange = () => save('gps', $('use-gps').checked);
+$('use-gps').checked = prefs.gps;
+$('use-gps').onchange = () => { setPrefs({ gps: $('use-gps').checked, at: Date.now() }); renderMonth(); sync(); };
 
 function watchGps() {
   stopGps();
@@ -738,7 +865,7 @@ function begin(w, button) {
 
 async function start(w, saved) {
   const phases = buildPhases(w);
-  const id = saved?.id ?? uid();
+  const id = saved?.id ?? newId();
   const track = (saved ? saved.gps : $('use-gps').checked) ? createTrack() : null;
   run = {
     w: structuredClone(w), phases, cues: buildCues(phases), total: totalOf(phases),

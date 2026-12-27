@@ -2,9 +2,9 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Cada pessoa lê e grava só os próprios treinos. Todo o resto é negado.
-    // Os limites são os mesmos de validLog e validGps, em core.js.
-    match /users/{uid}/runs/{runId} {
+    // Cada pessoa lê e grava só o que é dela. Todo o resto é negado.
+    // Os limites são os mesmos de core.js e gps.js.
+    match /users/{uid} {
       function mine() {
         return request.auth != null && request.auth.uid == uid;
       }
@@ -42,8 +42,45 @@ service cloud.firestore {
           && d.completed is bool
           && (!('gps' in d) || validGps(d.gps));
       }
-      allow read, delete: if mine();
-      allow create, update: if mine() && runId.matches('[A-Za-z0-9_-]{1,64}') && valid(request.resource.data);
+      function validId(id) {
+        return id.matches('[A-Za-z0-9_-]{1,64}');
+      }
+      function whole(v, min, max) {
+        return v is int && v >= min && v <= max;
+      }
+      function validWorkout(d) {
+        return d.keys().hasOnly(['name', 'warmup', 'cooldown', 'repeats', 'blocks', 'pin', 'pos', 'at'])
+          && d.keys().hasAll(['name', 'warmup', 'cooldown', 'repeats', 'blocks', 'pos', 'at'])
+          && d.name is string && d.name.size() <= 40
+          && whole(d.warmup, 0, 5999) && whole(d.cooldown, 0, 5999) && whole(d.repeats, 1, 50)
+          && d.blocks is list && d.blocks.size() > 0 && d.blocks.size() <= 100
+          && d.get('pin', true) == true
+          && d.pos is number && whole(d.at, 1, 4102444800000);
+      }
+
+      match /runs/{runId} {
+        allow read, delete: if mine();
+        allow create, update: if mine() && validId(runId) && valid(request.resource.data);
+
+        // Rota do GPS em texto. Só existe junto de um treino registrado.
+        match /route/gps {
+          allow read, delete: if mine();
+          allow create, update: if mine()
+            && request.resource.data.keys().hasOnly(['points'])
+            && request.resource.data.points is string && request.resource.data.points.size() <= 900000
+            && exists(/databases/$(database)/documents/users/$(uid)/runs/$(runId));
+        }
+      }
+      match /workouts/{workoutId} {
+        allow read, delete: if mine();
+        allow create, update: if mine() && validId(workoutId) && validWorkout(request.resource.data);
+      }
+      match /settings/app {
+        allow read, delete: if mine();
+        allow create, update: if mine()
+          && request.resource.data.keys().hasOnly(['gps', 'at']) && request.resource.data.keys().hasAll(['gps', 'at'])
+          && request.resource.data.gps is bool && whole(request.resource.data.at, 1, 4102444800000);
+      }
     }
   }
 }

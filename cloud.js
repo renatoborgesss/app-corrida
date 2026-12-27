@@ -1,4 +1,4 @@
-// Login com Google e registro na conta. Carrega o Firebase só quando é preciso.
+// Login com Google e dados na conta. Carrega o Firebase só quando é preciso.
 // Estes valores são públicos por natureza: quem protege os dados são as regras em firestore.rules.
 const config = {
   apiKey: 'AIzaSyDU9gfihiwiYkzQSoS6330e-oo2BNEHDsE',
@@ -20,15 +20,23 @@ export function connect(onUser) {
       popupRedirectResolver: fb.browserPopupRedirectResolver,
     });
     const db = fb.getFirestore(app);
-    const runs = (uid) => fb.collection(db, 'users', uid, 'runs');
+    // Tudo fica em users/{uid}: runs, workouts e settings. A rota fica em runs/{id}/route/gps.
+    const all = (uid, kind) => fb.collection(db, 'users', uid, kind);
+    const route = (uid, id) => fb.collection(db, 'users', uid, 'runs', id, 'route');
     fb.onAuthStateChanged(auth, onUser);
     return {
       // Sem await antes do popup: o Safari só abre a janela se ela vier direto do toque.
       signIn: () => fb.signInWithPopup(auth, new fb.GoogleAuthProvider()),
       signOut: () => fb.signOut(auth),
-      list: async (uid) => (await fb.getDocs(runs(uid))).docs.map((d) => ({ id: d.id, ...d.data() })),
-      put: (uid, { id, start, name, done, completed, gps }) => fb.setDoc(fb.doc(runs(uid), id), { start, name, done, completed, ...(gps && { gps }) }),
-      remove: (uid, id) => fb.deleteDoc(fb.doc(runs(uid), id)),
+      list: async (uid, kind) => (await fb.getDocs(all(uid, kind))).docs.map((d) => ({ ...d.data(), id: d.id })),
+      put: (uid, kind, id, data) => fb.setDoc(fb.doc(all(uid, kind), id), data),
+      async remove(uid, kind, id) {
+        // A rota sai antes: sem o treino, ela ficaria perdida na conta.
+        if (kind === 'runs') await fb.deleteDoc(fb.doc(route(uid, id), 'gps'));
+        await fb.deleteDoc(fb.doc(all(uid, kind), id));
+      },
+      getRoute: async (uid, id) => (await fb.getDocs(route(uid, id))).docs[0]?.data().points ?? null,
+      putRoute: (uid, id, points) => fb.setDoc(fb.doc(route(uid, id), 'gps'), { points }),
     };
   }).catch((e) => { ready = null; throw e; });
   return ready;
