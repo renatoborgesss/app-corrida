@@ -570,6 +570,7 @@ function renderLog(y, m) {
     const when = start.toLocaleString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
     const { gps } = it;
     const routeBox = el('div', { className: 'route-box' });
+    routeBox.dataset.id = it.id;
     const row = el('details', { open: openItem === it.id },
       el('summary', {},
         el('span', { className: 'day' }, el('span', { className: 'num', textContent: start.getDate() }), start.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '')),
@@ -588,27 +589,41 @@ function renderLog(y, m) {
 /* ---------- Rota ---------- */
 let streets = load('ruas', false); // só busca as ruas depois de a pessoa pedir
 const drawn = new Map(); // rotas já desenhadas, para não piscar a cada atualização
-addEventListener('resize', () => drawn.clear());
+let mapWidth = innerWidth;
+addEventListener('resize', () => {
+  if (innerWidth === mapWidth) return; // no Safari, a barra do navegador só muda a altura
+  mapWidth = innerWidth;
+  redrawRoutes();
+});
+/** Refaz o desenho das corridas que estão abertas. */
+function redrawRoutes() {
+  drawn.clear();
+  for (const box of document.querySelectorAll('#log-list details[open] .route-box')) {
+    const it = logs.find((x) => x.id === box.dataset.id);
+    if (it?.gps) showRoute(it, box);
+  }
+}
 
 async function showRoute(it, box) {
   if (!drawn.has(it.id)) {
     const track = await loadTrack(it.id).catch(() => null);
-    if (!box.isConnected) return;
+    if (!box.isConnected || !box.clientWidth) return; // tela escondida: desenha quando ela voltar
     if (!track?.points?.length) {
       box.replaceChildren(el('p', { textContent: 'A rota desta corrida não está neste aparelho.' }));
       return;
     }
     const msg = el('p', { className: 'map-msg', textContent: streets ? '' : 'As ruas vêm do OpenStreetMap, que recebe a região da rota e o seu endereço de internet.' });
     msg.setAttribute('role', 'status');
-    const map = drawRoute(track.points, box.clientWidth, 240, streets, () => { msg.textContent = 'Não consegui carregar todas as ruas. Confira a internet.'; });
+    const map = drawRoute(track.points, box.clientWidth, 240, streets, () => {
+      msg.textContent = 'Não consegui carregar todas as ruas. Confira a internet.';
+      drawn.delete(it.id); // ao abrir de novo, tenta outra vez
+    });
     const file = new File([gpx(it.name, track.t0 ?? it.start / 1000, track.points)], `ritmo-${dayStamp(it.start)}.gpx`, { type: 'application/gpx+xml' });
     drawn.set(it.id, [map, msg, el('div', { className: 'row' },
       el('button', { className: 'btn', textContent: streets ? 'Esconder ruas' : 'Mostrar ruas', onclick: () => {
         streets = !streets;
         save('ruas', streets);
-        drawn.clear();
-        const now = document.querySelector('#log-list details[open] .route-box');
-        if (now) showRoute(it, now);
+        redrawRoutes();
       } }),
       el('button', { className: 'btn', textContent: 'Exportar GPX', onclick: () => deliver(file) }))]);
   }
