@@ -1,5 +1,7 @@
 import { LEAD, TYPES, buildPhases, buildCues, totalOf, phaseAt, fmt, addSpan, openEnded, monthSummary, mergeLogs, mergeWorkouts, cleanWorkout, placeWorkouts, unsentWorkout, applyWorkouts, pinnedFirst, copyName, MODELS, applyRemote } from './core.js';
 import { createTrack, fmtKm, fmtPace, cleanPoints, packPoints, unpackPoints, GAP } from './gps.js';
+import { drawRoute, gpx } from './map.js';
+import { PROGRAMS, MAX_WEEKS, MAX_SESSIONS, fromModel, validProgram, cleanProgram, progress } from './programs.js';
 import { saveTrack, loadTrack, allTracks, dropTrack } from './tracks.js';
 import { connect } from './cloud.js';
 
@@ -56,7 +58,7 @@ function summary(w) {
 }
 
 function show(id) {
-  for (const s of ['home', 'picker', 'editor', 'log', 'settings', 'player']) $(s).hidden = s !== id;
+  for (const s of ['home', 'picker', 'editor', 'day', 'programs', 'program', 'progedit', 'log', 'settings', 'player']) $(s).hidden = s !== id;
   document.body.classList.toggle('tabbed', ['home', 'log', 'settings'].includes(id));
   document.querySelectorAll('#tabs button').forEach((b) => { if (b.dataset.go === id) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   scrollTo(0, 0);
@@ -115,7 +117,7 @@ function togglePin(w) {
 function options(w, small) {
   const item = (textContent, run, className = 'btn') => el('button', { className, textContent, onclick: () => { openMenu = null; run(w); } });
   const box = el('div', { className: 'row opts', hidden: openMenu !== w.id },
-    ...(small ? [item('Editar', openEditor)] : []),
+    ...(small ? [item('Editar', (x) => openEditor(x))] : []),
     item('Duplicar', duplicate),
     item(w.pin ? 'Desafixar' : 'Fixar', togglePin),
     item('Excluir', removeWorkout, `btn${small ? ' danger' : ''}`));
@@ -157,20 +159,22 @@ function renderPicker() {
 }
 
 /** O primeiro da lista, fixado ou não, ganha o cartão grande. */
-function heroCard(w) {
+function heroCard(w, today) {
+  const inProgram = today?.program;
   const phases = buildPhases(w);
   const bar = el('div', { className: 'strip' });
   strip(bar, phases);
   const pill = (textContent) => el('span', { textContent });
   return [
-    el('div', { className: 'pills' }, pill(fmt(totalOf(phases))), ...(w.repeats > 1 ? [pill(`${w.repeats} voltas`)] : []), ...(w.pin ? [pill('Fixado')] : []), moreButton(w, 'light')),
+    el('div', { className: 'pills' }, pill(fmt(totalOf(phases))), ...(w.repeats > 1 ? [pill(`${w.repeats} voltas`)] : []), ...(today ? [pill('Hoje')] : w.pin ? [pill('Fixado')] : []), ...(inProgram ? [] : [moreButton(w, 'light')])),
     el('h2', { textContent: w.name }),
     bar,
-    el('p', { className: 'sum', textContent: summary(w) }),
+    el('p', { className: 'sum', textContent: `${inProgram ? `${stepText(today.next)}. ` : ''}${summary(w)}` }),
     el('div', { className: 'row' },
       el('button', { className: 'btn start', textContent: 'Começar', onclick: (e) => begin(w, e.currentTarget) }),
-      el('button', { className: 'btn edit', textContent: 'Editar', onclick: () => openEditor(w) })),
-    options(w),
+      inProgram ? el('button', { className: 'btn edit long', textContent: 'Programa', onclick: () => openProgram(inProgram.id) })
+        : el('button', { className: 'btn edit', textContent: 'Editar', onclick: () => openEditor(w) })),
+    ...(inProgram ? [] : [options(w)]),
   ];
 }
 
@@ -190,9 +194,14 @@ function smallCard(w) {
 }
 
 function renderList() {
-  const [first, ...rest] = pinnedFirst(workouts);
+  const today = ranToday() ? null : planOf(new Date().getDay());
+  // O treino de hoje, se houver, vai para o cartão grande.
+  const order = pinnedFirst(workouts);
+  const first = today ?? (order[0] && { w: order[0] });
+  const rest = order.filter((w) => w !== first?.w);
   $('empty').hidden = workouts.length > 0;
-  $('hero').replaceChildren(...(first ? heroCard(first) : []));
+  $('hero').replaceChildren(...(first ? heroCard(first.w, today) : []));
+  renderProgramRow();
   $('list').replaceChildren(...rest.map(smallCard));
 }
 
@@ -210,7 +219,7 @@ function renderHome() {
   show('home');
 }
 
-/** Semana de segunda a domingo, com os dias em que houve treino. */
+/** Semana de segunda a domingo, com os dias em que houve treino e os planejados. Tocar em um dia planeja. */
 function renderWeek() {
   const now = new Date();
   const ran = new Set(logs.map((i) => new Date(i.start).toDateString()));
@@ -218,18 +227,233 @@ function renderWeek() {
     const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7) + i);
     const on = ran.has(d.toDateString());
     const today = d.toDateString() === now.toDateString();
-    const day = el('p', { className: `${on ? 'on' : ''}${today ? ' today' : ''}` },
+    const plan = planOf(d.getDay());
+    const day = el('button', { className: `${on ? 'on' : plan ? 'planned' : ''}${today ? ' today' : ''}`, onclick: () => openDay(d.getDay()) },
       el('small', { textContent: letter }), el('b', { textContent: d.getDate() }), el('i', {}, ...(on ? [icon('ok')] : [])));
-    day.setAttribute('role', 'img');
-    day.setAttribute('aria-label', `${d.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric' })}${today ? ', hoje' : ''}${on ? ', treino feito' : ''}`);
+    day.setAttribute('aria-label', `${d.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric' })}${today ? ', hoje' : ''}${on ? ', treino feito' : ''}${plan ? `, planejado: ${plan.w.name}` : ''}. Planejar`);
     return day;
   }));
+  $('week-msg').hidden = Object.values(prefs.days ?? {}).some(Boolean);
 }
 
 function renderSaved() {
   $('month-where').textContent = !account ? 'Salvo só neste aparelho. Entre na conta em Ajustes'
     : unsent(account.uid) ? 'Falta enviar para a sua conta' : 'Tudo salvo na sua conta';
 }
+
+/* ---------- Agenda e programas ----------
+   Agenda: prefs.days liga cada dia da semana (0 a 6) a um treino montado ou ao programa seguido.
+   Programa: { id, name, weeks: [{ items: [treino] }], done: { treino: hora } }. O próximo treino é
+   sempre o primeiro ainda não feito, então faltar um dia não pula nada. */
+const FROM_PROGRAM = 'programa'; // valor de prefs.days que pede o próximo treino do programa
+const WEEKDAYS = [1, 2, 3, 4, 5, 6, 0];
+const dayName = (n) => new Date(2023, 0, 1 + n).toLocaleDateString('pt-BR', { weekday: 'long' }); // 1/1/2023 foi domingo
+const cleanDays = (d) => Object.fromEntries(WEEKDAYS.filter((n) => typeof d?.[n] === 'string' && d[n]).map((n) => [n, d[n].slice(0, 64)]));
+
+let programs = placeWorkouts(load('programas', []).filter(validProgram));
+const savePrograms = () => { programs = placeWorkouts(programs); save('programas', programs); };
+const followed = () => programs.find((p) => p.id === prefs.program);
+const ranToday = () => { const d = new Date().toDateString(); return logs.some((i) => new Date(i.start).toDateString() === d); };
+const stepText = ({ week, place, of }) => `Semana ${week}, treino ${place} de ${of}`;
+/** O treino do programa pronto para começar: ao finalizar, ele mesmo se marca como feito. */
+const playable = (p, item) => ({ ...item, program: p.id, session: item.id });
+
+/** O que está planejado para um dia da semana: { w, program?, next? } ou null. */
+function planOf(day) {
+  const v = prefs.days?.[day];
+  if (v !== FROM_PROGRAM) { const w = workouts.find((x) => x.id === v); return w ? { w } : null; }
+  const program = followed();
+  const next = program && progress(program).next;
+  return next ? { w: playable(program, next.item), program, next } : null;
+}
+
+function setDay(day, value) {
+  const { [day]: old, ...days } = prefs.days ?? {};
+  changePrefs({ days: value ? { ...days, [day]: value } : days });
+  sync();
+}
+
+function openDay(day) {
+  $('day-name').textContent = cap(dayName(day));
+  const program = followed();
+  const now = prefs.days?.[day] ?? '';
+  const known = now === FROM_PROGRAM ? !!program : workouts.some((w) => w.id === now);
+  const choice = (value, title, sub) => {
+    const on = value === (known ? now : '');
+    const b = el('button', { onclick: () => { setDay(day, value); renderHome(); } },
+      el('span', {}, el('b', { textContent: title }), ...(sub ? [el('small', { textContent: sub })] : [])), ...(on ? [icon('ok')] : []));
+    b.setAttribute('aria-pressed', on);
+    return el('li', {}, b);
+  };
+  const next = program && progress(program).next;
+  $('day-list').replaceChildren(
+    choice('', 'Descanso', 'Nenhum treino neste dia'),
+    ...(program ? [choice(FROM_PROGRAM, 'Próximo treino do programa', next ? `${program.name}. ${stepText(next)}` : `${program.name}, concluído`)] : []),
+    ...pinnedFirst(workouts).map((w) => choice(w.id, w.name, fmt(totalOf(buildPhases(w))))));
+  show('day');
+}
+$('day-back').onclick = () => renderHome();
+
+const changeProgram = (id, change) => {
+  programs = programs.map((p) => (p.id === id ? changed({ ...p, ...change(p) }) : p));
+  savePrograms();
+};
+function markSession(id, session, at) {
+  changeProgram(id, ({ done: { [session]: old, ...done } }) => ({ done: at ? { ...done, [session]: at } : done }));
+}
+
+function renderProgramRow() {
+  const p = followed();
+  const s = p && progress(p);
+  $('prog-row').replaceChildren(
+    el('span', {}, el('b', { textContent: p ? p.name : 'Programas de semanas' }),
+      el('small', { textContent: !p ? 'Um plano que evolui a cada semana' : s.next ? `${stepText(s.next)}. ${s.count} de ${s.total} feitos` : 'Programa concluído' })),
+    icon('vai'));
+}
+$('prog-row').onclick = () => { if (followed()) openProgram(prefs.program); else renderPrograms(); };
+
+const weeksText = (p) => `${p.weeks.length} ${p.weeks.length === 1 ? 'semana' : 'semanas'}`;
+function renderPrograms() {
+  const card = (name, sub, about, onclick) => el('li', {}, el('button', { className: 'model', onclick },
+    el('span', { className: 'head' }, el('b', { textContent: name }), el('span', { className: 'num', textContent: sub })), el('span', { className: 'about', textContent: about })));
+  $('prog-mine').replaceChildren(...programs.map((p) => {
+    const s = progress(p);
+    return card(p.name, `${s.count}/${s.total}`, `${weeksText(p)}${p.id === prefs.program ? ', seguindo agora' : ''}`, () => openProgram(p.id));
+  }));
+  $('prog-models').replaceChildren(...PROGRAMS.map((m) => card(m.name, `${m.weeks.length} sem`, m.about, () => addProgram(fromModel(m, newId)))));
+  show('programs');
+}
+$('progs-back').onclick = () => renderHome();
+$('prog-blank').onclick = () => editProgram(null);
+
+function addProgram(p) {
+  programs.push(changed({ ...p, pos: (programs.at(-1)?.pos ?? 0) + 1 }));
+  savePrograms();
+  openProgram(p.id);
+  sync();
+}
+
+let shown = null; // programa aberto
+function openProgram(id) {
+  shown = id;
+  $('prog-del').textContent = 'Excluir';
+  renderProgram();
+  show('program');
+}
+
+function renderProgram() {
+  const p = programs.find((x) => x.id === shown);
+  if (!p) { renderPrograms(); return; }
+  const s = progress(p);
+  const on = p.id === prefs.program;
+  $('prog-name').textContent = p.name;
+  $('prog-count').textContent = `${s.count} de ${s.total} treinos feitos em ${weeksText(p)}`;
+  $('prog-bar').value = s.count / s.total;
+  $('prog-follow').textContent = on ? 'Parar de seguir' : 'Seguir este programa';
+  $('prog-days-box').hidden = !on;
+  $('prog-days').replaceChildren(...WEEKDAYS.map((n) => {
+    const active = prefs.days?.[n] === FROM_PROGRAM;
+    const b = el('button', { textContent: dayName(n)[0].toUpperCase(), onclick: () => { setDay(n, active ? '' : FROM_PROGRAM); renderProgram(); } });
+    b.setAttribute('aria-label', cap(dayName(n)));
+    b.setAttribute('aria-pressed', active);
+    return b;
+  }));
+  $('prog-weeks').replaceChildren(...p.weeks.flatMap(({ items }, i) => [
+    el('h2', {}, `Semana ${i + 1}`, el('small', { textContent: `${items.filter((x) => p.done[x.id]).length} de ${items.length}` })),
+    ...items.map((item) => {
+      const done = !!p.done[item.id];
+      const next = item === s.next?.item;
+      const phases = buildPhases(item);
+      const bar = el('div', { className: 'strip' });
+      strip(bar, phases);
+      return el('details', { className: `card session${done ? ' done' : next ? ' next' : ''}`, open: next },
+        el('summary', {}, el('i', {}, ...(done ? [icon('ok')] : [])),
+          el('span', {}, el('b', { textContent: item.name })), el('span', { className: 'num', textContent: fmt(totalOf(phases)) })),
+        el('div', { className: 'more' }, bar, el('p', { textContent: summary(item) }), el('div', { className: 'row' },
+          el('button', { className: 'btn light', textContent: 'Começar', onclick: (e) => begin(playable(p, item), e.currentTarget) }),
+          el('button', { className: 'btn', textContent: done ? 'Desmarcar' : 'Marcar como feito', onclick: () => { markSession(p.id, item.id, done ? 0 : Date.now()); renderProgram(); sync(); } }))));
+    })]));
+}
+$('prog-back').onclick = () => renderPrograms();
+$('prog-follow').onclick = () => {
+  const stop = shown === prefs.program;
+  // Parou de seguir: os dias do programa voltam a ser de descanso.
+  changePrefs({ program: stop ? '' : shown, ...(stop && { days: Object.fromEntries(Object.entries(prefs.days ?? {}).filter(([, v]) => v !== FROM_PROGRAM)) }) });
+  renderProgram();
+  sync();
+};
+$('prog-edit').onclick = () => editProgram(programs.find((p) => p.id === shown));
+$('prog-copy').onclick = () => {
+  const p = programs.find((x) => x.id === shown);
+  addProgram({ ...fromModel({ name: copyName(p.name, programs.map((x) => x.name)), weeks: p.weeks.map((w) => w.items) }, newId) });
+};
+$('prog-del').onclick = () => {
+  if ($('prog-del').textContent === 'Excluir') { $('prog-del').textContent = 'Excluir mesmo?'; return; }
+  const gone = programs.find((p) => p.id === shown);
+  programs = programs.filter((p) => p !== gone);
+  savePrograms();
+  const owner = gone.up ?? account?.uid;
+  if (owner) forget('programs', gone.id, owner);
+  renderPrograms();
+  sync();
+};
+
+/* ---------- Editor de programa ---------- */
+let plan; // cópia em edição
+function editProgram(p) {
+  plan = p ? structuredClone(cleanProgram(p)) : { id: newId(), name: '', weeks: [{ items: [] }], done: {} };
+  $('pe-name').value = plan.name;
+  $('pe-err').textContent = '';
+  renderPlan();
+  show('progedit');
+}
+
+/** Treinos que podem entrar em uma semana: os montados e os modelos. */
+function sessionPicker(items, week) {
+  const from = [...pinnedFirst(workouts), ...MODELS];
+  const sel = el('select', { disabled: items.length >= MAX_SESSIONS }, el('option', { value: '', textContent: 'Adicionar treino' }),
+    ...from.map((w, i) => el('option', { value: i, textContent: `${w.name}, ${fmt(totalOf(buildPhases(w)))}` })));
+  sel.setAttribute('aria-label', `Adicionar treino à semana ${week}`);
+  sel.onchange = () => {
+    const { pin, ...w } = cleanWorkout(from[+sel.value]);
+    items.push({ ...structuredClone(w), id: newId() });
+    renderPlan();
+  };
+  return sel;
+}
+
+function renderPlan() {
+  const showPlan = () => { renderPlan(); show('progedit'); };
+  $('pe-weeks').replaceChildren(...plan.weeks.map(({ items }, i) => el('section', { className: 'pe-week' },
+    el('h2', { textContent: `Semana ${i + 1}` }),
+    el('ul', { className: 'cards' }, ...items.map((item, k) => {
+      const drop = iconButton('fecha', `Remover ${item.name} da semana ${i + 1}`, '', () => { items.splice(k, 1); renderPlan(); });
+      return el('li', {},
+        el('button', { textContent: item.name, onclick: () => openEditor(item, false, { back: showPlan, keep: (w) => { items[k] = w; showPlan(); } }) }),
+        el('span', { className: 'num', textContent: fmt(totalOf(buildPhases(item))) }), drop);
+    })),
+    sessionPicker(items, i + 1),
+    el('div', { className: 'row' },
+      el('button', { className: 'btn', textContent: 'Repetir semana', disabled: plan.weeks.length >= MAX_WEEKS, onclick: () => {
+        plan.weeks.splice(i + 1, 0, { items: items.map((x) => ({ ...structuredClone(x), id: newId() })) });
+        renderPlan();
+      } }),
+      el('button', { className: 'btn', textContent: 'Remover semana', disabled: plan.weeks.length === 1, onclick: () => { plan.weeks.splice(i, 1); renderPlan(); } })))));
+  $('pe-add').disabled = plan.weeks.length >= MAX_WEEKS;
+}
+$('pe-add').onclick = () => { plan.weeks.push({ items: [] }); renderPlan(); };
+$('pe-back').onclick = () => { if (programs.some((p) => p.id === plan.id)) openProgram(plan.id); else renderPrograms(); };
+$('pe-save').onclick = () => {
+  const empty = plan.weeks.findIndex((w) => !w.items.length);
+  if (empty >= 0) { $('pe-err').textContent = `A semana ${empty + 1} está sem treino. Adicione um ou remova a semana.`; return; }
+  plan.name = $('pe-name').value.trim() || 'Meu programa';
+  const now = programs.find((p) => p.id === plan.id);
+  if (!now) { addProgram(plan); return; }
+  // Um treino pode ter sido feito durante a edição: as marcas atuais valem.
+  changeProgram(plan.id, () => cleanProgram({ ...plan, done: now.done }));
+  openProgram(plan.id);
+  sync();
+};
 
 /* ---------- Registro ----------
    Cada item: { id, start (ms), name, done: {tipo: segundos}, completed, gps? }.
@@ -251,6 +475,7 @@ function setPrefs(next) {
   $('use-gps').checked = prefs.gps;
   labelGps();
 }
+const changePrefs = (change) => setPrefs({ ...prefs, up: undefined, ...change, at: Date.now() });
 const labelGps = () => { $('gps-label').textContent = $('use-gps').checked ? 'GPS ligado' : 'GPS desligado'; };
 setPrefs(prefs);
 let account = load('conta', null); // { uid, email } de quem entrou
@@ -270,6 +495,12 @@ function record({ w, startedAt, done, completed, id, track, atEnd }, plannedOnly
   const cutAt = plannedOnly && atEnd;
   const gps = cutAt ? atEnd.gps : track?.summary();
   const route = gps && track.save();
+  if (route) {
+    // A rota final conta os segundos desde o início do treino, para o GPX sair com a hora certa.
+    const shift = Math.max(0, Math.round(route.t0 - startedAt / 1000));
+    route.points.forEach((p) => { p[0] += shift; });
+    route.t0 = startedAt / 1000;
+  }
   if (route && cutAt) route.points.length = Math.min(route.points.length, atEnd.points);
   const item = {
     id: id ?? newId(), start: startedAt, name: w.name, completed,
@@ -278,6 +509,7 @@ function record({ w, startedAt, done, completed, id, track, atEnd }, plannedOnly
   };
   logs.push(item);
   saveLogs();
+  if (completed && w.program) markSession(w.program, w.session, startedAt);
   navigator.storage?.persist?.().catch(() => {});
   if (gps) {
     // A rota só sobe depois de inteira no aparelho.
@@ -337,6 +569,7 @@ function renderLog(y, m) {
     const start = new Date(it.start);
     const when = start.toLocaleString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
     const { gps } = it;
+    const routeBox = el('div', { className: 'route-box' });
     const row = el('details', { open: openItem === it.id },
       el('summary', {},
         el('span', { className: 'day' }, el('span', { className: 'num', textContent: start.getDate() }), start.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '')),
@@ -344,11 +577,56 @@ function renderLog(y, m) {
         ...(gps ? [el('span', { className: 'num' }, fmtKm(gps.m), el('small', { textContent: ' km' }))] : [])),
       el('div', { className: 'more' },
         el('p', { textContent: `${cap(when)}${it.completed ? '' : '. Encerrado antes do fim'}` }),
-        ...(gps ? [el('p', { textContent: gpsText(gps) })] : []), del));
-    row.ontoggle = () => { if (row.open) openItem = it.id; else if (openItem === it.id) openItem = null; };
+        ...(gps ? [el('p', { textContent: gpsText(gps) })] : []), routeBox, del));
+    row.ontoggle = () => {
+      if (row.open) { openItem = it.id; if (gps) showRoute(it, routeBox); } else if (openItem === it.id) openItem = null;
+    };
     return el('li', {}, row);
   }));
 }
+
+/* ---------- Rota ---------- */
+let streets = load('ruas', false); // só busca as ruas depois de a pessoa pedir
+const drawn = new Map(); // rotas já desenhadas, para não piscar a cada atualização
+addEventListener('resize', () => drawn.clear());
+
+async function showRoute(it, box) {
+  if (!drawn.has(it.id)) {
+    const track = await loadTrack(it.id).catch(() => null);
+    if (!box.isConnected) return;
+    if (!track?.points?.length) {
+      box.replaceChildren(el('p', { textContent: 'A rota desta corrida não está neste aparelho.' }));
+      return;
+    }
+    const msg = el('p', { className: 'map-msg', textContent: streets ? '' : 'As ruas vêm do OpenStreetMap, que recebe a região da rota e o seu endereço de internet.' });
+    msg.setAttribute('role', 'status');
+    const map = drawRoute(track.points, box.clientWidth, 240, streets, () => { msg.textContent = 'Não consegui carregar todas as ruas. Confira a internet.'; });
+    const file = new File([gpx(it.name, track.t0 ?? it.start / 1000, track.points)], `ritmo-${dayStamp(it.start)}.gpx`, { type: 'application/gpx+xml' });
+    drawn.set(it.id, [map, msg, el('div', { className: 'row' },
+      el('button', { className: 'btn', textContent: streets ? 'Esconder ruas' : 'Mostrar ruas', onclick: () => {
+        streets = !streets;
+        save('ruas', streets);
+        drawn.clear();
+        const now = document.querySelector('#log-list details[open] .route-box');
+        if (now) showRoute(it, now);
+      } }),
+      el('button', { className: 'btn', textContent: 'Exportar GPX', onclick: () => deliver(file) }))]);
+  }
+  box.replaceChildren(...drawn.get(it.id));
+}
+const dayStamp = (ms) => { const d = new Date(ms); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-'); };
+
+/** Entrega um arquivo pelo compartilhamento do celular ou, sem ele, como download. */
+async function deliver(file) {
+  if (navigator.canShare?.({ files: [file] })) {
+    await navigator.share({ files: [file] }).catch(() => {});
+    return;
+  }
+  const a = el('a', { href: URL.createObjectURL(file), download: file.name });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
 /** Distância, ritmo médio em movimento e ritmo só correndo. */
 function gpsText({ m, moving, by }) {
   const fast = ['correr', 'tiro'].map((t) => by[t]).filter(Boolean);
@@ -388,14 +666,8 @@ const readRoutes = () => allTracks().then((all) => {
 
 $('export').onclick = async () => {
   $('backup-msg').textContent = routes ? '' : 'Não consegui ler as rotas. A cópia vai sem elas.';
-  const file = new File([JSON.stringify({ app: 'ritmo', v: 2, items: logs.map(({ up, route, ...i }) => i), workouts: workouts.map(cleanWorkout), routes: routes ?? [] })], 'ritmo-registro.json', { type: 'application/json' });
-  if (navigator.canShare?.({ files: [file] })) {
-    await navigator.share({ files: [file] }).catch(() => {});
-  } else {
-    const a = el('a', { href: URL.createObjectURL(file), download: file.name });
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-  }
+  const file = new File([JSON.stringify({ app: 'ritmo', v: 2, items: logs.map(({ up, route, ...i }) => i), workouts: workouts.map(cleanWorkout), programs: programs.map(cleanProgram), days: prefs.days ?? {}, program: prefs.program ?? '', routes: routes ?? [] })], 'ritmo-registro.json', { type: 'application/json' });
+  await deliver(file);
 };
 $('import').onclick = () => $('import-file').click();
 $('import-file').onchange = async () => {
@@ -412,6 +684,10 @@ $('import-file').onchange = async () => {
     const plans = workouts.length;
     const mine = mergeWorkouts(load('treinos', null) ?? [], data.workouts);
     if (mine.length) { workouts = mine; saveWorkouts(); }
+    programs = mergeWorkouts(programs, data.programs, PROGRAM);
+    savePrograms();
+    // A agenda da cópia só entra onde ainda não há uma.
+    if (!prefs.days && !prefs.program && (data.days || data.program)) changePrefs({ days: cleanDays(data.days), program: String(data.program ?? '').slice(0, 64) });
     let lost = 0;
     const known = new Set(logs.map((i) => i.id));
     const here = new Set((await allTracks().catch(() => [])).map((t) => t.id));
@@ -421,7 +697,7 @@ $('import-file').onchange = async () => {
       if (points) await saveTrack(r.id, { points }).catch(() => { lost++; }); else lost++;
     }
     readRoutes();
-    const back = new Set([...logs, ...workouts].map((i) => i.id));
+    const back = new Set([...logs, ...workouts, ...programs].map((i) => i.id));
     removed = removed.filter((i) => !back.has(i.id));
     save('apagados', removed);
     refresh();
@@ -462,11 +738,12 @@ function renderAccount() {
   $('acc-in').disabled = !cloud;
   $('acc-out').hidden = !account;
   $('acc-out').disabled = !cloud;
-  $('acc-wipe').hidden = !!account || !left || ![...logs, ...workouts].some((i) => i.up === left);
+  $('acc-wipe').hidden = !!account || !left || ![...logs, ...workouts, ...programs].some((i) => i.up === left);
 }
 
 /** Atualiza só o que está na tela, sem mexer na rolagem. */
 function refresh() {
+  if (!$('home').hidden) renderProgramRow();
   renderWeek();
   renderSaved();
   renderAccount();
@@ -479,7 +756,7 @@ const lost = new Set(); // rotas que não estão nem aqui nem na conta
 const routeUnsent = (i, uid) => !!i.gps && i.up === uid && i.route !== uid && !lost.has(i.id);
 
 /** Falta enviar alguma coisa deste aparelho para a conta? */
-const unsent = (uid) => logs.some((i) => !i.up || routeUnsent(i, uid)) || workouts.some((w) => unsentWorkout(w, uid))
+const unsent = (uid) => logs.some((i) => !i.up || routeUnsent(i, uid)) || [...workouts, ...programs].some((w) => unsentWorkout(w, uid))
   || removed.some((r) => r.uid === uid) || (prefs.at > 0 && prefs.up !== uid);
 
 /** Envia um item. A recusa da conta não pode travar os seguintes; a falta de rede para tudo. */
@@ -526,31 +803,43 @@ async function syncRuns(uid) {
   return refused;
 }
 
-async function syncWorkouts(uid) {
-  const remote = await fetchKind(uid, 'workouts', () => workouts);
-  const before = JSON.stringify(workouts.map(cleanWorkout));
-  workouts = applyWorkouts(workouts, remote, uid, newId);
-  saveWorkouts();
-  if (!$('home').hidden && JSON.stringify(workouts.map(cleanWorkout)) !== before) renderList();
+// As duas listas que a pessoa monta: treinos e programas. Seguem as mesmas regras de envio.
+const PROGRAM = { valid: validProgram, clean: cleanProgram };
+const LISTS = {
+  workouts: { get: () => workouts, set: (v) => { workouts = v; saveWorkouts(); }, clean: cleanWorkout },
+  programs: { get: () => programs, set: (v) => { programs = v; savePrograms(); }, clean: cleanProgram, kind: PROGRAM },
+};
+
+async function syncItems(uid, name) {
+  const { get, set, clean, kind } = LISTS[name];
+  const remote = await fetchKind(uid, name, get);
+  const before = JSON.stringify(get().map(clean));
+  set(applyWorkouts(get(), remote, uid, newId, kind));
+  if (JSON.stringify(get().map(clean)) !== before) redraw();
   let refused = 0;
-  for (const w of workouts.filter((i) => unsentWorkout(i, uid))) {
-    const { id, ...data } = cleanWorkout(w);
+  for (const w of get().filter((i) => unsentWorkout(i, uid))) {
+    const { id, ...data } = clean(w);
     const at = w.at ?? Date.now();
-    if (!await send(cloud.put(uid, 'workouts', id, { ...data, pos: w.pos, at }), id)) { refused++; continue; }
+    if (!await send(cloud.put(uid, name, id, { ...data, pos: w.pos, at }), id)) { refused++; continue; }
     // Mudou de novo durante o envio: continua marcado para a próxima vez.
-    workouts = workouts.map((i) => (i.id === id ? { ...i, at: i.at ?? at, up: uid, dirty: i.at !== w.at } : i));
-    saveWorkouts();
+    set(get().map((i) => (i.id === id ? { ...i, at: i.at ?? at, up: uid, dirty: i.at !== w.at } : i)));
   }
   return refused;
 }
 
+/** Chegou mudança da conta: atualiza a tela aberta, menos as de edição. */
+function redraw() {
+  if (!$('home').hidden) renderList();
+  if (!$('program').hidden) renderProgram();
+}
+
 async function syncPrefs(uid) {
   const remote = (await cloud.list(uid, 'settings')).find((d) => d.id === 'app');
-  if (remote && remote.at >= prefs.at) setPrefs({ gps: remote.gps === true, at: remote.at, up: uid });
+  if (remote && remote.at >= prefs.at) setPrefs({ gps: remote.gps === true, days: cleanDays(remote.days), program: remote.program ?? '', at: remote.at, up: uid });
   else if (prefs.at) {
-    const { gps, at } = prefs;
-    if (!await send(cloud.put(uid, 'settings', 'app', { gps, at }), 'app')) return 1;
-    if (prefs.at === at) setPrefs({ gps, at, up: uid });
+    const { gps, at, days = {}, program = '' } = prefs;
+    if (!await send(cloud.put(uid, 'settings', 'app', { gps, at, days, program }), 'app')) return 1;
+    if (prefs.at === at) setPrefs({ gps, at, days, program, up: uid });
   }
   return 0;
 }
@@ -586,7 +875,7 @@ async function sync() {
     const uid = cloudUser?.uid;
     if (!uid) return;
     await syncRemoved(uid);
-    const refused = await syncRuns(uid) + await syncWorkouts(uid) + await syncPrefs(uid) + await syncRoutes(uid);
+    const refused = await syncRuns(uid) + await syncItems(uid, 'workouts') + await syncItems(uid, 'programs') + await syncPrefs(uid) + await syncRoutes(uid);
     $('acc-msg').textContent = refused ? `A conta recusou ${refused} ${refused === 1 ? 'item' : 'itens'}. Continua salvo neste aparelho.` : '';
   } catch (e) {
     console.warn('sync', e);
@@ -639,9 +928,11 @@ $('acc-wipe').onclick = async () => {
   gone.forEach((i) => dropTrack(i.id).catch(() => {}));
   workouts = workouts.filter((w) => w.up !== who || w.dirty);
   saveWorkouts();
+  programs = programs.filter((p) => p.up !== who || p.dirty);
+  savePrograms();
   left = null;
   refresh();
-  $('acc-msg').textContent = logs.length || workouts.some((w) => !w.sample)
+  $('acc-msg').textContent = logs.length || programs.length || workouts.some((w) => !w.sample)
     ? 'Apagado deste aparelho o que já estava na sua conta. O que ainda não foi enviado continua aqui.'
     : 'Apagado deste aparelho. Continua tudo na sua conta.';
 };
@@ -652,14 +943,18 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) sync
 let draft;
 let back = null; // para onde o Cancelar volta
 
-/** `fresh`: o treino veio de um modelo e ainda não está na lista. */
-function openEditor(w, fresh = !w) {
+let keep = null; // quem recebe o treino salvo, quando não é a lista
+
+/** `fresh`: o treino veio de um modelo e ainda não está na lista. `custom`: { back, keep } para editar fora da lista. */
+function openEditor(w, fresh = !w, custom = null) {
   draft = w ? structuredClone(w)
     : { id: newId(), name: '', warmup: 300, blocks: [B('correr', 120), B('caminhar', 60)], repeats: 5, cooldown: 300 };
   $('ed-title').textContent = fresh ? 'Novo treino' : 'Editar treino';
   $('name').value = draft.name;
   $('del').hidden = fresh;
-  back = fresh ? renderPicker : renderHome;
+  back = custom?.back ?? (fresh ? renderPicker : renderHome);
+  keep = custom?.keep ?? null;
+  if (keep) $('del').hidden = true;
   $('err').textContent = '';
   timeInputs($('warmup'), 'Aquecer', draft.warmup, (v) => { draft.warmup = v; });
   timeInputs($('cooldown'), 'Desaquecer', draft.cooldown, (v) => { draft.cooldown = v; });
@@ -730,6 +1025,7 @@ $('form').onsubmit = (e) => {
     return;
   }
   draft.name = $('name').value.trim() || 'Meu treino';
+  if (keep) { keep(cleanWorkout(draft)); return; }
   const now = workouts.find((w) => w.id === draft.id);
   const edited = changed({ ...now, ...cleanWorkout(draft), pos: now?.pos ?? (workouts[0]?.pos ?? 1) - 1 });
   workouts = now ? workouts.map((w) => (w === now ? edited : w)) : [edited, ...workouts];
@@ -828,7 +1124,7 @@ async function testSound() {
     log.estadoSessao = session?.state ?? '-';
   }
   log.nivel = peak.toFixed(2);
-  report = `Ritmo v10 | ${Object.entries(log).map(([k, v]) => `${k}: ${v}`).join(' | ')} | instalado: ${standalone} | ${navigator.userAgent}`;
+  report = `Ritmo v11 | ${Object.entries(log).map(([k, v]) => `${k}: ${v}`).join(' | ')} | instalado: ${standalone} | ${navigator.userAgent}`;
   $('diag').textContent = report;
   $('diag-box').hidden = false;
   if (!ok || peak < 0.05) {
@@ -864,7 +1160,7 @@ function letSleep() {
    O navegador só entrega posição com o app visível, por isso a tela fica acesa. */
 let watch = null;
 let gpsError = '';
-$('use-gps').onchange = () => { setPrefs({ gps: $('use-gps').checked, at: Date.now() }); renderSaved(); sync(); };
+$('use-gps').onchange = () => { changePrefs({ gps: $('use-gps').checked }); renderSaved(); sync(); };
 labelGps();
 
 function watchGps() {

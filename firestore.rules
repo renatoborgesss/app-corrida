@@ -58,6 +58,28 @@ service cloud.firestore {
           && d.pos is number && whole(d.at, 1, 4102444800000);
       }
 
+      function validProgram(d) {
+        return d.keys().hasOnly(['name', 'weeks', 'done', 'pos', 'at']) && d.keys().hasAll(['name', 'weeks', 'done', 'pos', 'at'])
+          && d.name is string && d.name.size() <= 40
+          && d.weeks is list && d.weeks.size() > 0 && d.weeks.size() <= 30
+          && d.done is map && d.done.size() <= 210
+          && d.pos is number && whole(d.at, 1, 4102444800000);
+      }
+      function dayValue(v) {
+        return v is string && v.size() <= 64;
+      }
+      function validAgenda(days, program) {
+        return program is string && program.size() <= 64
+          && days is map && days.keys().hasOnly(['0', '1', '2', '3', '4', '5', '6'])
+          && dayValue(days.get('0', ''))
+          && dayValue(days.get('1', ''))
+          && dayValue(days.get('2', ''))
+          && dayValue(days.get('3', ''))
+          && dayValue(days.get('4', ''))
+          && dayValue(days.get('5', ''))
+          && dayValue(days.get('6', ''));
+      }
+
       match /runs/{runId} {
         allow read, delete: if mine();
         allow create, update: if mine() && validId(runId) && valid(request.resource.data);
@@ -75,11 +97,16 @@ service cloud.firestore {
         allow read, delete: if mine();
         allow create, update: if mine() && validId(workoutId) && validWorkout(request.resource.data);
       }
+      match /programs/{programId} {
+        allow read, delete: if mine();
+        allow create, update: if mine() && validId(programId) && validProgram(request.resource.data);
+      }
       match /settings/{name} {
         allow read, delete: if mine();
         allow create, update: if mine() && name == 'app'
-          && request.resource.data.keys().hasOnly(['gps', 'at']) && request.resource.data.keys().hasAll(['gps', 'at'])
-          && request.resource.data.gps is bool && whole(request.resource.data.at, 1, 4102444800000);
+          && request.resource.data.keys().hasOnly(['gps', 'at', 'days', 'program']) && request.resource.data.keys().hasAll(['gps', 'at'])
+          && request.resource.data.gps is bool && whole(request.resource.data.at, 1, 4102444800000)
+          && validAgenda(request.resource.data.get('days', {}), request.resource.data.get('program', ''));
       }
     }
   }

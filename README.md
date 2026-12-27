@@ -2,7 +2,7 @@
 
 PWA para montar treinos de corrida, caminhada e tiro, com avisos por voz e bipe por cima da música.
 
-- `core.js`: regras do treino (etapas, avisos, tempos) e modelos prontos (`MODELS`). `app.js`: tela, som, trava. `gps.js`: distância e ritmo. `tracks.js`: rotas no aparelho. `sw.js`: uso sem internet.
+- `core.js`: regras do treino (etapas, avisos, tempos) e modelos prontos (`MODELS`). `app.js`: tela, som, trava. `gps.js`: distância e ritmo. `tracks.js`: rotas no aparelho. `map.js`: desenho da rota e GPX. `programs.js`: programas de semanas e modelos (`PROGRAMS`). `sw.js`: uso sem internet.
 - Rodar: `npm start` e abrir `http://localhost:8080`. Testar: `npm test`.
 - Publicar: qualquer hospedagem estática com HTTPS. Não há build. Ao mudar arquivos, troque a versão em `sw.js` e na tela Ajustes do `index.html`.
 
@@ -30,6 +30,13 @@ Quando os blocos acabam, o app avisa e entra em tempo extra: cronômetro, distâ
 - São descartadas posições com precisão pior que 25 m e saltos acima de 12 m/s. Movimento abaixo de 5 m é tratado como tremor.
 - A rota é gravada no IndexedDB do aparelho (banco `ritmo`) e depois enviada para a conta. Nunca vai para o repositório. A cópia de segurança em arquivo inclui as rotas.
 - Apagar um treino apaga a rota dele.
+- O mapa é desenhado pelo app. As ruas só são buscadas depois que a pessoa toca em Mostrar ruas, em `tile.openstreetmap.org`, sem chave. O serviço recebe a região vista e o endereço de internet. A [política de uso](https://operations.osmfoundation.org/policies/tiles/) exige o crédito visível e proíbe guardar o mapa para uso sem internet, por isso `sw.js` não guarda os quadros.
+- O GPX traz um `trkseg` por trecho. Em corridas da versão 10 ou anterior trazidas da conta, a hora pode ter alguns segundos de diferença.
+
+## Agenda e programas
+
+- A agenda (`days`, em `settings/app`) liga cada dia da semana a um treino montado ou ao valor `programa`, que pede o próximo treino do programa seguido.
+- O próximo treino é o primeiro ainda não feito: faltar um dia não pula nada. Finalizar um treino do programa marca ele como feito; encerrar antes do fim não marca.
 
 ## Conta (Firebase)
 
@@ -40,7 +47,8 @@ Tudo é gravado primeiro no aparelho, para funcionar sem internet, e enviado par
 | `runs/{id}` | treino registrado |
 | `runs/{id}/route/gps` | rota em texto compacto (`packPoints`, em `gps.js`) |
 | `workouts/{id}` | treino montado, com posição na lista e hora da última mudança |
-| `settings/app` | ajustes |
+| `programs/{id}` | programa de semanas, com os treinos feitos |
+| `settings/app` | ajustes, agenda e programa seguido |
 
 - Treino montado ou ajuste mudado em dois aparelhos: vale a mudança mais recente (`applyWorkouts`, em `core.js`).
 - O treino em andamento fica só no aparelho até ser finalizado.

@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://apis.google.com; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com; frame-src https://app-corrida-52117.firebaseapp.com; img-src 'self'; style-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://apis.google.com; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com; frame-src https://app-corrida-52117.firebaseapp.com; img-src 'self' https://tile.openstreetmap.org; style-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Ritmo</title>
@@ -27,12 +27,14 @@
   <symbol id="i-mais" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z"/></symbol>
   <symbol id="i-ok" viewBox="0 0 24 24"><path d="M6 12.5l4 4 8-9"/></symbol>
+  <symbol id="i-fecha" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
   <symbol id="i-trava" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
 </svg>
 
 <main id="home" class="page">
   <header><h1>Treinos</h1><button id="new" class="btn light"><svg><use href="#i-novo"/></svg>Novo treino</button></header>
   <div id="week"></div>
+  <p id="week-msg" class="hint">Toque em um dia para planejar o treino dele.</p>
   <section id="resume" class="card" hidden>
     <p id="resume-text"></p>
     <div class="row"><button id="resume-end" class="btn light">Finalizar</button><button id="resume-yes" class="btn light">Continuar</button><button id="resume-no" class="btn">Descartar</button></div>
@@ -48,6 +50,7 @@
     <label class="btn light switch"><input type="checkbox" id="use-gps"><span id="gps-label">GPS ligado</span></label>
   </div>
   <p id="test-msg" role="status"></p>
+  <button id="prog-row" class="card"></button>
   <ul id="list" class="cards"></ul>
   <div id="notice" role="status"></div>
 </main>
@@ -76,6 +79,46 @@
     <button class="btn go">Salvar treino</button>
     <button type="button" id="del" class="btn danger">Excluir treino</button>
   </form>
+</main>
+
+<main id="day" class="page" hidden>
+  <header><button id="day-back" class="btn light round" aria-label="Voltar"><svg><use href="#i-volta"/></svg></button><h1 id="day-name"></h1></header>
+  <p class="hint">O que você escolher vale toda semana.</p>
+  <ul id="day-list" class="cards choices"></ul>
+</main>
+
+<main id="programs" class="page" hidden>
+  <header><button id="progs-back" class="btn light round" aria-label="Voltar"><svg><use href="#i-volta"/></svg></button><h1>Programas</h1></header>
+  <ul id="prog-mine" class="cards"></ul>
+  <button id="prog-blank" class="btn go">Montar do zero</button>
+  <h2>Ou comece por um modelo</h2>
+  <p class="hint">São pontos de partida gerais. Se você sente dor ou tem problema de saúde, fale antes com um médico.</p>
+  <ul id="prog-models" class="cards"></ul>
+</main>
+
+<main id="program" class="page" hidden>
+  <header><button id="prog-back" class="btn light round" aria-label="Voltar"><svg><use href="#i-volta"/></svg></button><h1 id="prog-name"></h1></header>
+  <section class="card">
+    <p id="prog-count"></p>
+    <progress id="prog-bar" max="1" value="0" aria-labelledby="prog-count"></progress>
+    <button id="prog-follow" class="btn light"></button>
+  </section>
+  <section id="prog-days-box" class="card">
+    <h2>Dias do programa</h2>
+    <p>Toque nos dias em que você corre. O próximo treino aparece neles.</p>
+    <div id="prog-days"></div>
+  </section>
+  <div id="prog-weeks"></div>
+  <div class="row"><button id="prog-edit" class="btn">Editar</button><button id="prog-copy" class="btn">Duplicar</button><button id="prog-del" class="btn danger">Excluir</button></div>
+</main>
+
+<main id="progedit" class="page" hidden>
+  <header><button id="pe-back" class="btn light round" aria-label="Cancelar"><svg><use href="#i-volta"/></svg></button><h1>Programa</h1></header>
+  <label class="field">Nome<input id="pe-name" maxlength="40" autocomplete="off"></label>
+  <div id="pe-weeks"></div>
+  <button id="pe-add" class="btn">Adicionar semana</button>
+  <p id="pe-err" role="alert"></p>
+  <button id="pe-save" class="btn go">Salvar programa</button>
 </main>
 
 <main id="log" class="page" hidden>
@@ -110,8 +153,8 @@
   </section>
   <section class="card">
     <h2>Cópia de segurança</h2>
-    <p>Com a conta conectada, treinos, registro, rotas e ajustes ficam guardados nela. O arquivo é uma segurança a mais, e a única se você não entrar.</p>
-    <p>O arquivo inclui treinos, registro e rotas. Uma rota pode mostrar onde você mora: guarde em lugar privado.</p>
+    <p>Com a conta conectada, treinos, programas, agenda, registro, rotas e ajustes ficam guardados nela. O arquivo é uma segurança a mais, e a única se você não entrar.</p>
+    <p>O arquivo inclui treinos, programas, agenda, registro e rotas. Uma rota pode mostrar onde você mora: guarde em lugar privado.</p>
     <div class="row"><button id="export" class="btn light">Salvar cópia</button><button id="import" class="btn">Restaurar cópia</button></div>
     <input id="import-file" type="file" accept="application/json,.json" hidden>
     <p id="backup-msg" role="status"></p>
@@ -121,7 +164,7 @@
     <p>No iPhone, abra no Safari, toque em Compartilhar e em “Adicionar à Tela de Início”. No Android, abra o menu do Chrome e toque em “Instalar app”.</p>
     <p>Instale antes de começar a registrar: o app instalado guarda os dados separado do navegador, e o Safari pode apagar os dados de um site que você fica dias sem abrir.</p>
   </section>
-  <p id="version">Versão 10</p>
+  <p id="version">Versão 11</p>
 </main>
 
 <button id="mini" hidden><span><b id="mini-phase"></b><small id="mini-next">Voltar ao timer</small></span><span id="mini-clock"></span></button>

@@ -127,22 +127,25 @@ export function mergeLogs(current, incoming) {
 
 const BLOCKS = ['correr', 'caminhar', 'tiro'];
 const whole = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
-const validWorkout = (w) => isMap(w) && validId(w.id) && typeof w.name === 'string' && whole(w.warmup, 0, 5999)
+export const validWorkout = (w) => isMap(w) && validId(w.id) && typeof w.name === 'string' && whole(w.warmup, 0, 5999)
   && whole(w.cooldown, 0, 5999) && whole(w.repeats, 1, 50) && Array.isArray(w.blocks) && w.blocks.length > 0
   && w.blocks.length <= 100 && w.blocks.every((b) => isMap(b) && BLOCKS.includes(b.type) && whole(b.dur, 5, 5999));
 
-/** Acrescenta os treinos montados de uma cópia; o que já existe aqui fica como está. */
-export function mergeWorkouts(current, incoming) {
+/** Acrescenta os treinos montados ou programas de uma cópia; o que já existe aqui fica como está. */
+export function mergeWorkouts(current, incoming, { valid, clean } = WORKOUT) {
   if (!Array.isArray(incoming)) return current;
   const ids = new Set(current.map((w) => w.id));
-  const fresh = incoming.filter((w) => validWorkout(w) && !ids.has(w.id) && ids.add(w.id));
-  return [...current, ...fresh.map(cleanWorkout)];
+  const fresh = incoming.filter((w) => valid(w) && !ids.has(w.id) && ids.add(w.id));
+  return [...current, ...fresh.map(clean)];
 }
 
 /** Só o treino em si, sem as marcas de envio para a conta. */
 export const cleanWorkout = ({ id, name, warmup, cooldown, repeats, blocks, pin }) => ({
   id, name: name.slice(0, 40), warmup, cooldown, repeats, blocks: blocks.map(({ type, dur }) => ({ type, dur })), ...(pin === true && { pin }),
 });
+
+/** Como conferir e limpar um treino montado. Os programas têm o par deles. */
+const WORKOUT = { valid: validWorkout, clean: cleanWorkout };
 
 /** Ordena pela posição. Quem ainda não tem uma entra logo depois do vizinho de cima. */
 export function placeWorkouts(list) {
@@ -157,18 +160,18 @@ export function placeWorkouts(list) {
 export const unsentWorkout = (w, uid) => !w.sample && (w.up ? w.up === uid && !!w.dirty : true);
 
 /**
- * Junta os treinos montados do aparelho com os da conta `uid`.
+ * Junta os treinos montados (ou programas) do aparelho com os da conta `uid`.
  * Marcas do aparelho: `up` (conta que já tem o treino), `dirty` (mudou depois do envio),
  * `at` (hora da última mudança) e `sample` (exemplo que veio com o app).
  * Mudou nos dois lados: vale a mudança mais recente.
  */
-export function applyWorkouts(local, remote, uid, newId) {
-  const there = new Map(remote.filter((r) => validWorkout(r) && Number.isFinite(r.pos) && Number.isInteger(r.at))
-    .map((r) => [r.id, { ...cleanWorkout(r), pos: r.pos, at: r.at, up: uid }]));
+export function applyWorkouts(local, remote, uid, newId, { valid, clean } = WORKOUT) {
+  const there = new Map(remote.filter((r) => valid(r) && Number.isFinite(r.pos) && Number.isInteger(r.at))
+    .map((r) => [r.id, { ...clean(r), pos: r.pos, at: r.at, up: uid }]));
   // Conta com treinos: os exemplos do app dão lugar a eles.
   const mine = there.size ? local.filter((w) => !w.sample) : local.map(({ sample, ...w }) => w);
   const names = [...mine, ...there.values()].map((w) => w.name);
-  const same = (a, b) => JSON.stringify(cleanWorkout(a)) === JSON.stringify(cleanWorkout(b));
+  const same = (a, b) => JSON.stringify(clean(a)) === JSON.stringify(clean(b));
   const out = [];
   for (const w of mine) {
     const r = there.get(w.id);
@@ -182,7 +185,7 @@ export function applyWorkouts(local, remote, uid, newId) {
       // De antes da conta, com o mesmo id e conteúdo diferente: ficam os dois.
       const name = copyName(w.name, names);
       names.push(name);
-      out.push(r, { ...cleanWorkout(w), id: newId(), name, pos: r.pos });
+      out.push(r, { ...clean(w), id: newId(), name, pos: r.pos });
     }
   }
   return placeWorkouts([...out, ...there.values()]);
