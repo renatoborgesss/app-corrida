@@ -1,4 +1,4 @@
-import { LEAD, TYPES, buildPhases, buildCues, totalOf, phaseAt, fmt, addSpan, openEnded, monthSummary, mergeLogs, mergeWorkouts, cleanWorkout, placeWorkouts, unsentWorkout, applyWorkouts, pinnedFirst, copyName, MODELS, applyRemote, metersIn, kmText, ranMeters, usualPace, distanceCues, MAX_KM, OPEN, loggedMeters } from './core.js';
+import { LEAD, TYPES, buildPhases, buildCues, totalOf, phaseAt, fmt, addSpan, openEnded, monthSummary, mergeLogs, mergeWorkouts, cleanWorkout, placeWorkouts, unsentWorkout, applyWorkouts, pinnedFirst, copyName, MODELS, applyRemote, metersIn, kmText, ranMeters, usualPace, distanceCues, MAX_KM, OPEN, loggedMeters, ownerOf, switchAccount } from './core.js';
 import { createTrack, fmtKm, fmtPace, cleanPoints, packPoints, unpackPoints, GAP } from './gps.js';
 import { drawRoute, gpx } from './map.js';
 import { PROGRAMS, MAX_WEEKS, MAX_SESSIONS, fromModel, validProgram, cleanProgram, progress } from './programs.js';
@@ -28,8 +28,9 @@ const iconButton = (name, label, className, onclick) => {
 const load = (k, fallback) => {
   try { return JSON.parse(localStorage.getItem(k)) ?? fallback; } catch { return fallback; }
 };
+/** Devolve false se o aparelho não gravou. */
 const save = (k, v) => {
-  try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* sem armazenamento: segue só na memória */ }
+  try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; /* sem armazenamento: segue só na memória */ }
 };
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
@@ -37,11 +38,12 @@ const standalone = matchMedia('(display-mode: standalone)').matches || navigator
 
 /* ---------- Treinos ---------- */
 const B = (type, dur) => ({ type, dur });
-let workouts = placeWorkouts(load('treinos', null) ?? [
+const samples = () => [
   { id: 'iniciante', name: 'Primeiras corridas', warmup: 300, blocks: [B('correr', 60), B('caminhar', 120)], repeats: 7, cooldown: 240 },
   { id: 'corrida-tiro', name: 'Corrida com tiro', warmup: 300, blocks: [B('correr', 120), B('caminhar', 60), B('tiro', 180), B('caminhar', 60)], repeats: 3, cooldown: 300 },
   { id: 'teste', name: 'Teste rápido', warmup: 0, blocks: [B('correr', 15), B('caminhar', 10), B('tiro', 10)], repeats: 1, cooldown: 0 },
-].map((w) => ({ ...w, sample: true })));
+].map((w) => ({ ...w, sample: true }));
+let workouts = placeWorkouts(load('treinos', null) ?? samples());
 
 function strip(box, phases) {
   box.querySelectorAll('span').forEach((n) => n.remove());
@@ -72,7 +74,12 @@ function show(id) {
   showMini();
 }
 
-const saveWorkouts = () => { workouts = placeWorkouts(workouts); save('treinos', workouts); };
+/** Item criado com a conta aberta fica marcado como dela, mesmo antes de ser enviado. */
+const loose = (i) => !i.sample && !ownerOf(i);
+const owned = (list) => (account ? list.map((i) => (loose(i) ? { ...i, by: account.uid } : i)) : list);
+/** Volta aos exemplos do app. Não ficam gravados: assim dão lugar aos treinos de uma cópia restaurada. */
+const resetWorkouts = () => { workouts = placeWorkouts(samples()); localStorage.removeItem('treinos'); return true; };
+const saveWorkouts = () => { workouts = owned(placeWorkouts(workouts)); return save('treinos', workouts); };
 /** Marca a mudança, para a conta receber e os outros aparelhos saberem qual é a mais nova. */
 const changed = ({ sample, ...w }) => ({ ...w, at: Date.now(), dirty: true });
 let openMenu = null; // id do treino com as opções abertas
@@ -265,7 +272,7 @@ const dayName = (n) => new Date(2023, 0, 1 + n).toLocaleDateString('pt-BR', { we
 const cleanDays = (d) => Object.fromEntries(WEEKDAYS.filter((n) => typeof d?.[n] === 'string' && d[n]).map((n) => [n, d[n].slice(0, 64)]));
 
 let programs = placeWorkouts(load('programas', []).filter(validProgram));
-const savePrograms = () => { programs = placeWorkouts(programs); save('programas', programs); };
+const savePrograms = () => { programs = owned(placeWorkouts(programs)); return save('programas', programs); };
 const followed = () => programs.find((p) => p.id === prefs.program);
 const ranToday = () => { const d = new Date().toDateString(); return logs.some((i) => new Date(i.start).toDateString() === d); };
 const stepText = ({ week, place, of }) => `Semana ${week}, treino ${place} de ${of}`;
@@ -834,20 +841,28 @@ function askExtra({ start, name, tag }) {
   pending = { program: p.id, session: s.item.id, at: start, name, extra: s.item.name };
   save('pergunta', pending);
 }
-const saveLogs = () => save('registros', { v: 1, items: logs });
-// Ajustes: `at` é a hora da última mudança (0 se nunca mexeu) e `up` a conta que já os tem.
+const saveLogs = () => { logs = owned(logs); return save('registros', { v: 1, items: logs }); };
+// Ajustes: `at` é a hora da última mudança (0 se nunca mexeu), `up` a conta que já os tem e `by` a dona, se ainda não os tem.
 let prefs = load('ajustes', null) ?? { gps: load('gps', true), at: load('gps', null) === null ? 0 : 1 };
 function setPrefs(next) {
   prefs = next;
-  save('ajustes', prefs);
+  const ok = save('ajustes', prefs);
   $('use-gps').checked = prefs.gps;
   labelGps();
+  return ok;
 }
-const changePrefs = (change) => setPrefs({ ...prefs, up: undefined, ...change, at: Date.now() });
+const changePrefs = (change) => setPrefs({ ...prefs, up: undefined, by: account?.uid ?? ownerOf(prefs), ...change, at: Date.now() });
 const labelGps = () => { $('gps-label').textContent = $('use-gps').checked ? 'GPS ligado' : 'GPS desligado'; };
 setPrefs(prefs);
 let account = load('conta', null); // { uid, email } de quem entrou
 let removed = load('apagados', []); // [{ kind, id, uid }] ainda não apagados na conta
+// Quem já usava o app com a conta aberta: o que ainda não foi enviado passa a ter dona.
+if (account) {
+  if (logs.some(loose)) saveLogs();
+  if (workouts.some(loose)) saveWorkouts();
+  if (programs.some(loose)) savePrograms();
+  if (prefs.at && !ownerOf(prefs)) setPrefs({ ...prefs, by: account.uid });
+}
 function forget(kind, id, owner) {
   removed.push({ kind, id, uid: owner });
   save('apagados', removed);
@@ -1109,7 +1124,7 @@ const readRoutes = () => allTracks().then((all) => {
 
 $('export').onclick = async () => {
   $('backup-msg').textContent = routes ? '' : 'Não consegui ler as rotas. A cópia vai sem elas.';
-  const file = new File([JSON.stringify({ app: 'ritmo', v: 2, items: logs.map(({ up, route, dirty, ...i }) => i), workouts: workouts.map(cleanWorkout), programs: programs.map(cleanProgram), days: prefs.days ?? {}, program: prefs.program ?? '', routes: routes ?? [] })], 'running-67-registro.json', { type: 'application/json' });
+  const file = new File([JSON.stringify({ app: 'ritmo', v: 2, items: logs.map(({ up, by, route, dirty, ...i }) => i), workouts: workouts.map(cleanWorkout), programs: programs.map(cleanProgram), days: prefs.days ?? {}, program: prefs.program ?? '', routes: routes ?? [] })], 'running-67-registro.json', { type: 'application/json' });
   await deliver(file);
 };
 $('import').onclick = () => $('import-file').click();
@@ -1158,13 +1173,42 @@ let cloudUser = null;
 let syncing = false;
 let syncAgain = false;
 
+/** Outra conta entrou: guarda à parte o que é das outras e mostra só o dela. Devolve false se não deu para guardar. */
+function openAccount(uid) {
+  const foreign = (i) => ownerOf(i) && ownerOf(i) !== uid;
+  // Outra aba pode ter gravado antes: junta o que está no aparelho com o que está na tela.
+  const both = (now, stored) => { const seen = new Set(now.map((i) => `${i.id} ${ownerOf(i)}`)); return [...now, ...stored.filter((i) => !seen.has(`${i.id} ${ownerOf(i)}`))]; };
+  const now = {
+    logs: both(logs, load('registros', { items: [] }).items), workouts: both(workouts, load('treinos', [])), programs: both(programs, load('programas', []).filter(validProgram)),
+    prefs: foreign(prefs) ? load('ajustes', prefs) : prefs, pending,
+  };
+  const kept = load('guardado', {});
+  if (!kept[uid] && !foreign(now.prefs) && !foreign(prefs) && ![...now.logs, ...now.workouts, ...now.programs].some(foreign)) return true;
+  const next = switchAccount(now, kept, uid);
+  // Primeiro guarda, depois tira da tela: se parar no meio, nada se perde.
+  if (!save('guardado', next.kept)) return false;
+  ({ logs, programs, pending } = next.here);
+  workouts = next.here.workouts;
+  if (pending) save('pergunta', pending); else localStorage.removeItem('pergunta');
+  const ok = [saveLogs(), workouts.length ? saveWorkouts() : resetWorkouts(), savePrograms(), setPrefs(next.here.prefs)].every(Boolean);
+  if (ok) { delete next.kept[uid]; save('guardado', next.kept); }
+  lost.clear();
+  if (!$('home').hidden) renderHome();
+  return true;
+}
+
 function reach() {
   return connect((user) => {
     cloudUser = user;
     account = user ? { uid: user.uid, email: user.email } : null;
+    if (user && !openAccount(user.uid)) {
+      cloudUser = account = null;
+      connect().then((c) => c.signOut()).catch(() => {});
+      $('acc-msg').textContent = 'Este aparelho está sem espaço para trocar de conta. Nada foi apagado.';
+    }
     save('conta', account);
     refresh();
-    if (user) sync();
+    if (account) sync();
   }).then((c) => {
     cloud = c;
     renderAccount();
@@ -1202,9 +1246,13 @@ const routeUnsent = (i, uid) => !!i.gps && i.up === uid && i.route !== uid && !l
 const unsent = (uid) => logs.some((i) => !i.up || routeUnsent(i, uid)) || [...workouts, ...programs].some((w) => unsentWorkout(w, uid))
   || removed.some((r) => r.uid === uid) || (prefs.at > 0 && prefs.up !== uid);
 
+/** A conta mudou durante a espera: a resposta é de outra pessoa e não pode entrar aqui. */
+const still = (uid) => { if (cloudUser?.uid !== uid) throw Object.assign(new Error('a conta mudou'), { code: 'conta-mudou' }); };
+
 /** Envia um item. A recusa da conta não pode travar os seguintes; a falta de rede para tudo. */
-async function send(request, id) {
-  try { await request; return true; } catch (e) {
+async function send(request, id, uid) {
+  try { await request; still(uid); return true; } catch (e) {
+    still(uid);
     if (!['permission-denied', 'invalid-argument'].includes(e.code)) throw e;
     console.warn('recusado', id, e.code);
     return false;
@@ -1215,6 +1263,7 @@ async function send(request, id) {
 async function fetchKind(uid, kind, current) {
   const before = current().map((i) => i.id);
   const remote = await cloud.list(uid, kind);
+  still(uid);
   const now = new Set(current().map((i) => i.id));
   const gone = new Set([...removed.map((i) => i.id), ...before.filter((id) => !now.has(id))]);
   return remote.filter((i) => !gone.has(i.id));
@@ -1238,7 +1287,7 @@ async function syncRuns(uid) {
   before.forEach(({ id }) => { if (!stay.has(id)) dropTrack(id).catch(() => {}); });
   let refused = 0;
   for (const { id, start, name, done, completed, gps, tag, manual, m } of logs.filter((i) => !i.up || i.dirty)) {
-    if (!await send(cloud.put(uid, 'runs', id, { start, name, done, completed, ...(gps && { gps }), ...(tag && { tag }), ...(manual && { manual }), ...(m && { m }) }), id)) { refused++; continue; }
+    if (!await send(cloud.put(uid, 'runs', id, { start, name, done, completed, ...(gps && { gps }), ...(tag && { tag }), ...(manual && { manual }), ...(m && { m }) }), id, uid)) { refused++; continue; }
     if (logs.some((i) => i.id === id)) logs = logs.map((i) => (i.id === id ? { ...i, up: uid, dirty: i.dirty && i.tag !== tag } : i));
     else { forget('runs', id, uid); syncAgain = true; }
     saveLogs();
@@ -1263,7 +1312,7 @@ async function syncItems(uid, name) {
   for (const w of get().filter((i) => unsentWorkout(i, uid))) {
     const { id, ...data } = clean(w);
     const at = w.at ?? Date.now();
-    if (!await send(cloud.put(uid, name, id, { ...data, pos: w.pos, at }), id)) { refused++; continue; }
+    if (!await send(cloud.put(uid, name, id, { ...data, pos: w.pos, at }), id, uid)) { refused++; continue; }
     // Mudou de novo durante o envio: continua marcado para a próxima vez.
     set(get().map((i) => (i.id === id ? { ...i, at: i.at ?? at, up: uid, dirty: i.at !== w.at } : i)));
   }
@@ -1278,10 +1327,12 @@ function redraw() {
 
 async function syncPrefs(uid) {
   const remote = (await cloud.list(uid, 'settings')).find((d) => d.id === 'app');
-  if (remote && remote.at >= prefs.at) setPrefs({ gps: remote.gps === true, days: cleanDays(remote.days), program: remote.program ?? '', at: remote.at, up: uid });
+  still(uid);
+  // Ajuste feito antes de entrar não tem dona e não passa por cima do que a conta já tem.
+  if (remote && (remote.at >= prefs.at || !ownerOf(prefs))) setPrefs({ gps: remote.gps === true, days: cleanDays(remote.days), program: remote.program ?? '', at: remote.at, up: uid });
   else if (prefs.at) {
     const { gps, at, days = {}, program = '' } = prefs;
-    if (!await send(cloud.put(uid, 'settings', 'app', { gps, at, days, program }), 'app')) return 1;
+    if (!await send(cloud.put(uid, 'settings', 'app', { gps, at, days, program }), 'app', uid)) return 1;
     if (prefs.at === at) setPrefs({ gps, at, days, program, up: uid });
   }
   return 0;
@@ -1295,9 +1346,10 @@ async function syncRoutes(uid) {
     let here;
     try { here = await loadTrack(id); } catch { continue; }
     if (here?.points?.length) {
-      if (!await send(cloud.putRoute(uid, id, packPoints(here.points)), id)) { refused++; continue; }
+      if (!await send(cloud.putRoute(uid, id, packPoints(here.points)), id, uid)) { refused++; continue; }
     } else {
       const points = unpackPoints(await cloud.getRoute(uid, id));
+      still(uid);
       if (!points) { lost.add(id); continue; }
       if (!logs.some((i) => i.id === id)) continue;
       try { await saveTrack(id, { points }); } catch { continue; }
@@ -1322,7 +1374,7 @@ async function sync() {
     $('acc-msg').textContent = refused ? `A conta recusou ${refused} ${refused === 1 ? 'item' : 'itens'}. Continua salvo neste aparelho.` : '';
   } catch (e) {
     console.warn('sync', e);
-    $('acc-msg').textContent = 'Não consegui falar com a conta agora. Tento de novo quando você voltar ao app com internet.';
+    if (e.code !== 'conta-mudou') $('acc-msg').textContent = 'Não consegui falar com a conta agora. Tento de novo quando você voltar ao app com internet.';
   } finally {
     syncing = false;
     refresh();
@@ -1337,7 +1389,7 @@ $('acc-in').onclick = () => {
       ? 'Se a janela do Google não voltar para cá, o iPhone bloqueou a entrada pelo app instalado. Abra o Running 67 no Safari e entre por lá.'
       : 'Ainda esperando a janela do Google. Se ela não abriu, toque em entrar de novo.';
   }, 30000);
-  cloud.signIn().then(() => { $('acc-msg').textContent = ''; }, (e) => {
+  cloud.signIn().then(() => { if (account) $('acc-msg').textContent = ''; }, (e) => {
     console.warn('login', e);
     $('acc-msg').textContent = {
       'auth/popup-closed-by-user': 'A janela do Google foi fechada antes do fim.',
@@ -1373,6 +1425,8 @@ $('acc-wipe').onclick = async () => {
   saveWorkouts();
   programs = programs.filter((p) => p.up !== who || p.dirty);
   savePrograms();
+  if (!workouts.length) resetWorkouts();
+  if (prefs.up === who) setPrefs({ gps: true, at: 0 });
   left = null;
   refresh();
   $('acc-msg').textContent = logs.length || programs.length || workouts.some((w) => !w.sample)

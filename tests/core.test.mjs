@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildPhases, buildCues, totalOf, phaseAt, fmt, addSpan, openEnded, monthSummary, mergeLogs, mergeWorkouts, pinnedFirst, copyName, MODELS, applyWorkouts, unsentWorkout, applyRemote, PACE, OPEN, distanceCues, validWorkout, cleanWorkout, usualPace, ranMeters } from '../core.js';
+import { buildPhases, buildCues, totalOf, phaseAt, fmt, addSpan, openEnded, monthSummary, mergeLogs, mergeWorkouts, pinnedFirst, copyName, MODELS, applyWorkouts, unsentWorkout, applyRemote, PACE, OPEN, distanceCues, validWorkout, cleanWorkout, usualPace, ranMeters, switchAccount } from '../core.js';
 
 const w = { warmup: 60, cooldown: 30, repeats: 2, blocks: [{ type: 'correr', dur: 120 }, { type: 'caminhar', dur: 60 }, { type: 'tiro', dur: 180 }] };
 
@@ -207,4 +207,27 @@ test('etiqueta muda entre aparelhos sem passar por cima da que falta subir', () 
   const remote = [{ ...log, tag: 'plano' }];
   assert.equal(applyRemote([log], remote, 'u')[0].tag, 'plano');
   assert.equal(applyRemote([{ ...log, dirty: true }], remote, 'u')[0].tag, 'extra');
+});
+
+test('troca de conta: guarda o que é da outra, sem perder nada, e devolve quando ela volta', () => {
+  const a = {
+    logs: [{ id: 'l1', up: 'A' }, { id: 'l2', by: 'A' }],
+    workouts: [{ id: 'teste', name: 'da A', up: 'A', dirty: true }],
+    programs: [{ id: 'p', up: 'A' }],
+    prefs: { gps: false, at: 50, program: 'p', by: 'A' },
+    pending: { program: 'p', session: 's' },
+  };
+  const toB = switchAccount(a, {}, 'B');
+  assert.deepEqual(toB.here, { logs: [], workouts: [], programs: [], prefs: { gps: true, at: 0 }, pending: null });
+  const b = { ...toB.here, logs: [{ id: 'l3', by: 'B' }], workouts: [{ id: 'teste', name: 'da B', up: 'B' }], prefs: { gps: true, at: 90, up: 'B' } };
+  const back = switchAccount(b, toB.kept, 'A');
+  assert.deepEqual(back.here, a);
+  assert.deepEqual(back.kept.B, { logs: b.logs, workouts: b.workouts, prefs: b.prefs });
+});
+
+test('troca de conta: o que não tem dona fica com quem entra, e repetir não duplica', () => {
+  const here = { logs: [{ id: 'x' }, { id: 'y', up: 'A' }], workouts: [], programs: [], prefs: { gps: false, at: 7 }, pending: null };
+  const one = switchAccount(here, {}, 'B');
+  assert.deepEqual([one.here.logs, one.here.prefs], [[{ id: 'x' }], here.prefs]);
+  assert.deepEqual(switchAccount(here, one.kept, 'B').kept, one.kept);
 });

@@ -272,3 +272,35 @@ export function applyRemote(local, remote, uid) {
   const ids = new Set(kept.map((i) => i.id));
   return mergeLogs(kept, remote).map((i) => (ids.has(i.id) ? i : { ...i, up: uid }));
 }
+
+/** Conta dona de um item do aparelho: a que já o tem (`up`) ou a que estava aberta quando ele foi criado (`by`). */
+export const ownerOf = (i) => i.up ?? i.by;
+
+/**
+ * Entrou a conta `uid`: separa o que é de outras contas, sem apagar nada, e traz de volta o que estava guardado dela.
+ * `here`: { logs, workouts, programs, prefs, pending }. `kept`: { [uid]: o mesmo formato }, com o que está guardado.
+ * O que não tem dona fica com quem entrou.
+ */
+export function switchAccount(here, kept, uid) {
+  const LISTS = ['logs', 'workouts', 'programs'];
+  const join = (a = [], b = []) => { const ids = new Set(a.map((i) => i.id)); return [...a, ...b.filter((i) => !ids.has(i.id) && ids.add(i.id))]; };
+  const others = (i) => ownerOf(i) && ownerOf(i) !== uid;
+  const box = structuredClone(kept);
+  const mine = box[uid] ?? {};
+  const next = {};
+  for (const k of LISTS) {
+    for (const o of new Set(here[k].filter(others).map(ownerOf))) {
+      const b = (box[o] ??= {});
+      b[k] = join(here[k].filter((i) => ownerOf(i) === o), b[k]);
+    }
+    next[k] = join(here[k].filter((i) => !others(i)), mine[k]);
+  }
+  const { prefs, pending } = here;
+  if (others(prefs)) (box[ownerOf(prefs)] ??= {}).prefs = prefs;
+  next.prefs = ownerOf(prefs) === uid ? prefs : mine.prefs ?? (others(prefs) ? { gps: true, at: 0 } : prefs);
+  // A pergunta em aberto acompanha o plano dela.
+  const asked = pending && here.programs.find((p) => p.id === pending.program);
+  if (asked && others(asked)) box[ownerOf(asked)].pending = pending;
+  next.pending = (asked && !others(asked) ? pending : null) ?? mine.pending ?? null;
+  return { here: next, kept: box };
+}
