@@ -1,0 +1,6 @@
+# Regra do projeto (vale para toda a equipe).
+# Roda quando o bmad-agent-dev termina uma entrega sem pendências.
+
+[workflow]
+on_complete = """
+Ao terminar qualquer tipo de mudança no app, chame o Murat com bmad-tea-automate para criar e rodar os testes que faltam, incluindo casos de erro. Depois use bmad-tea-test-review para revisar os testes. Não acione quando a tarefa já for de testes. Se achar defeito no app, me avise antes de corrigir. No final, mostre o que passou, o que falhou e o que não foi testado."""
