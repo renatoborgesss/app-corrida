@@ -3,6 +3,7 @@ import { createTrack, fmtKm, fmtPace, cleanPoints, packPoints, unpackPoints, GAP
 import { drawRoute, gpx } from './map.js';
 import { PROGRAMS, MAX_WEEKS, MAX_SESSIONS, fromModel, validProgram, cleanProgram, progress } from './programs.js';
 import { GOALS, goalOf, goalBefore, goalAfter, minWeeks, createPlan, noRest, stamp, addDays, weekday, isFinished, isActive, endDay, sessionOn, nextAfter, score, safeItem, safeMeters, isMissed, resume, markTime, restAdvice, lighter, editItem, resetItem, original, autoName, late, moveItem, skipItems, comeBack, changeDays, inOrder } from './plans.js';
+import { byDay, kindOf, countMonth, addMonths, monthRange } from './calendar.js';
 import { saveTrack, loadTrack, allTracks, dropTrack } from './tracks.js';
 import { connect } from './cloud.js';
 
@@ -30,6 +31,7 @@ const ICONS = {
   Começar: 'play', Editar: 'editar', Duplicar: 'copia', Fixar: 'pino', Desafixar: 'pino', Excluir: 'lixo', Apagar: 'lixo', Descartar: 'lixo',
   Plano: 'plano', Programa: 'plano', 'Treino extra': 'novo', Feito: 'ok', Desmarcar: 'desfaz', Pausar: 'pausa', Retomar: 'play', Continuar: 'play',
   Seguir: 'marca', Parar: 'fecha', 'Encerrar plano': 'para', Encerrar: 'para', 'Enviar GPX': 'envia', 'Esconder ruas': 'mapa', 'Voltar aos treinos': 'treinos',
+  Registro: 'lista', Planejar: 'novo', Trocar: 'editar', 'Escolher plano': 'plano',
   'Repetir semana': 'copia', 'Remover semana': 'lixo', Subir: 'sobe', Descer: 'desce', Remover: 'lixo', 'Apagar os dados deste aparelho': 'lixo',
 };
 /** Põe ícone e nome no botão. Uma pergunta, como "Excluir mesmo?", mantém o ícone e fica em destaque. */
@@ -85,7 +87,7 @@ function summary(w) {
 }
 
 function show(id) {
-  for (const s of ['home', 'picker', 'distance', 'extra', 'manual', 'planner', 'editor', 'day', 'programs', 'program', 'progedit', 'log', 'settings', 'player']) $(s).hidden = s !== id;
+  for (const s of ['home', 'picker', 'distance', 'extra', 'manual', 'planner', 'editor', 'calendar', 'day', 'programs', 'program', 'progedit', 'log', 'settings', 'player']) $(s).hidden = s !== id;
   document.body.classList.toggle('tabbed', ['home', 'log', 'settings'].includes(id));
   document.querySelectorAll('#tabs button').forEach((b) => { if (b.dataset.go === id) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   scrollTo(0, 0);
@@ -221,7 +223,7 @@ function heroCard(w, today) {
     el('p', { className: 'sum', textContent: `${inProgram ? `${stepText(today.next)}. ` : ''}${summary(w)}` }),
     ...(today?.after ? [el('p', { className: 'sum', textContent: today.after })] : []),
     el('p', { className: 'meta' }, icon('relogio'), sizeText(w), ...gpsOff()),
-    inProgram ? acts(act('Editar', () => editSession(inProgram.id, w, true)), ...planActs(inProgram)) : options(w),
+    inProgram ? acts(act('Editar', () => editSession(inProgram.id, w, renderHome)), ...planActs(inProgram)) : options(w),
     sequence(w),
     startButton('Começar', (e) => begin(w, e.currentTarget)),
   ];
@@ -271,27 +273,158 @@ function renderHome() {
     $('resume-end').hidden = !s.ended;
     $('resume-yes').hidden = s.old; // horas depois, continuar somaria o tempo em que o app ficou fechado
   }
+  weekShift = 0;
   refresh();
   show('home');
 }
 
-/** Semana de segunda a domingo, com os dias em que houve treino e os planejados. Tocar em um dia planeja. */
+/* ---------- Semana e calendário ----------
+   Os dois usam os mesmos símbolos. As contas ficam em calendar.js. */
+const LETTERS = ['S', 'T', 'Q', 'Q', 'S', 'S', 'D'];
+const MARKS = { done: 'ok', missed: 'fecha', extra: 'novo' };
+const KINDS = { todo: 'treino do plano', done: 'treino feito', missed: 'treino não feito', extra: 'corrida fora do plano', agenda: 'treino da agenda' };
+const mark = (kind) => el('i', { className: `mark ${kind}` }, ...(MARKS[kind] ? [icon(MARKS[kind])] : []));
+const calendarDays = () => byDay(programs, prefs.program, logs.map((l) => ({ ...l, tag: tagOf(l) })), today());
+/** Treino da agenda semanal num dia sem nada marcado, de hoje em diante. */
+const agendaOn = (days, day) => (day < today() || days.has(day) ? null : planOf(asDate(day)));
+const monday = (day) => addDays(day, -((weekday(day) + 6) % 7));
+
+function dayButton(days, day, letter, onclick) {
+  const kind = kindOf(days.get(day)) || (agendaOn(days, day) ? 'agenda' : '');
+  const b = el('button', { type: 'button', className: day === today() ? 'today' : '', onclick },
+    ...(letter ? [el('small', { textContent: letter })] : []), el('b', { textContent: +day.slice(8) }), mark(kind));
+  b.setAttribute('aria-label', `${asDate(day).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })}${day === today() ? ', hoje' : ''}${kind ? `, ${KINDS[kind]}` : ''}`);
+  return b;
+}
+
+let weekShift = 0; // semanas de distância da atual
 function renderWeek() {
-  const now = new Date();
-  const p = followedPlan();
-  const ran = new Set([...logs.map((i) => i.start), ...Object.values(p?.done ?? {})].map((at) => new Date(at).toDateString()));
-  $('week').replaceChildren(...['S', 'T', 'Q', 'Q', 'S', 'S', 'D'].map((letter, i) => {
-    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7) + i);
-    const on = ran.has(d.toDateString());
-    const today = d.toDateString() === now.toDateString();
-    const plan = stamp(d) < stamp(now) && p ? null : planOf(d);
-    const miss = !on && p?.weeks.flatMap((w) => w.items).find((x) => x.day === stamp(d) && isMissed(p, x, stamp(now)));
-    const day = el('button', { className: `${on ? 'on' : miss ? 'missed' : plan ? 'planned' : ''}${today ? ' today' : ''}`, onclick: () => (miss ? openProgram(p.id, miss.id) : openDay(d)) },
-      el('small', { textContent: letter }), el('b', { textContent: d.getDate() }), el('i', {}, ...(on || miss ? [icon(on ? 'ok' : 'fecha')] : [])));
-    day.setAttribute('aria-label', `${d.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric' })}${today ? ', hoje' : ''}${on ? ', treino feito' : ''}${plan ? `, planejado: ${plan.w.name}` : ''}${miss ? `, não feito: ${miss.name}. Abrir no plano` : '. Planejar'}`);
-    return day;
-  }));
-  $('week-msg').hidden = Object.values(prefs.days ?? {}).some(Boolean);
+  const days = calendarDays();
+  const first = addDays(monday(today()), 7 * weekShift);
+  const last = addDays(first, 6);
+  const [from, to] = monthRange(days, today());
+  const short = (day) => asDate(day).toLocaleDateString('pt-BR', { month: 'short' }).replace('.', '');
+  $('week').replaceChildren(...LETTERS.map((letter, i) => dayButton(days, addDays(first, i), letter, () => openCalendar(addDays(first, i)))));
+  $('week-name').replaceChildren(weekShift ? `${+first.slice(8)}${short(first) === short(last) ? '' : ` ${short(first)}`} a ${+last.slice(8)} ${short(last)}` : 'Esta semana', ...(weekShift ? [icon('desfaz')] : []));
+  $('week-name').disabled = !weekShift;
+  if (weekShift) $('week-name').setAttribute('aria-label', `${$('week-name').textContent}. Voltar para esta semana`); else $('week-name').removeAttribute('aria-label');
+  $('week-prev').disabled = first <= `${from}-01`;
+  $('week-next').disabled = last.slice(0, 7) > to || addDays(last, 1).slice(0, 7) > to;
+}
+const moveWeek = (by) => {
+  if ($(by < 0 ? 'week-prev' : 'week-next').disabled) return;
+  weekShift += by;
+  renderWeek();
+};
+$('week-prev').onclick = () => moveWeek(-1);
+$('week-next').onclick = () => moveWeek(1);
+$('week-name').onclick = () => { weekShift = 0; renderWeek(); };
+// Deslizar a faixa troca a semana. Perto da borda o gesto é do Safari, que volta a página.
+let swipe = null;
+$('week').addEventListener('touchstart', ({ touches }) => {
+  const { clientX: x, clientY: y } = touches[0];
+  swipe = touches.length === 1 && x > 24 && x < innerWidth - 24 ? { x, y } : null;
+}, { passive: true });
+$('week').addEventListener('touchend', ({ changedTouches }) => {
+  if (!swipe) return;
+  const dx = changedTouches[0].clientX - swipe.x;
+  const dy = changedTouches[0].clientY - swipe.y;
+  swipe = null;
+  if (Math.abs(dx) > 40 && Math.abs(dx) > 1.5 * Math.abs(dy)) moveWeek(dx < 0 ? 1 : -1);
+});
+$('week').addEventListener('touchcancel', () => { swipe = null; });
+
+let calMonth = '';
+let calDay = ''; // dia escolhido, ou vazio num mês sem treinos
+function openCalendar(day) {
+  calDay = day;
+  calMonth = day.slice(0, 7);
+  renderCalendar();
+  show('calendar');
+}
+$('open-calendar').onclick = () => openCalendar(today());
+$('cal-back').onclick = () => renderHome();
+const moveMonth = (by) => {
+  calMonth = addMonths(calMonth, by);
+  const first = [...calendarDays().keys()].filter((d) => d.startsWith(calMonth)).sort()[0];
+  calDay = today().startsWith(calMonth) ? today() : first ?? '';
+  renderCalendar();
+};
+$('cal-prev').onclick = () => moveMonth(-1);
+$('cal-next').onclick = () => moveMonth(1);
+
+function renderCalendar() {
+  const days = calendarDays();
+  const [from, to] = monthRange(days, today());
+  const [y, m] = calMonth.split('-').map(Number);
+  $('cal-month').textContent = monthName(y, m - 1);
+  $('cal-prev').disabled = calMonth <= from;
+  $('cal-next').disabled = calMonth >= to;
+  renderMonthCount(countMonth(days, calMonth));
+  const length = new Date(y, m, 0).getDate();
+  $('cal-days').replaceChildren(...LETTERS.map((t) => el('b', { textContent: t })),
+    ...Array.from({ length: (weekday(`${calMonth}-01`) + 6) % 7 }, () => el('span')),
+    ...Array.from({ length }, (_, i) => {
+      const day = `${calMonth}-${String(i + 1).padStart(2, '0')}`;
+      const b = dayButton(days, day, '', () => {
+        calDay = day;
+        renderCalendar();
+        $('cal-days').querySelector('[aria-pressed=true]').focus({ preventScroll: true });
+        $('cal-day').scrollIntoView({ block: 'nearest' });
+      });
+      b.setAttribute('aria-pressed', day === calDay);
+      return b;
+    }));
+  $('cal-day').replaceChildren(...(calDay ? dayCards(days, calDay) : []));
+}
+
+/** Os números do mês, que também explicam os símbolos. */
+function renderMonthCount({ total, done, todo, missed, extra }) {
+  const plan = followedPlan();
+  const part = (kind, n, one, many = one) => el('p', {}, mark(kind), el('b', { textContent: n }), ` ${n === 1 ? one : many}`);
+  const paused = plan?.plan.paused ? 'Plano pausado. Os próximos treinos voltam quando você retomar.' : '';
+  const none = plan ? 'Nenhum treino do plano neste mês.' : 'Você não está seguindo um plano com datas.';
+  $('cal-count').replaceChildren(
+    ...(total ? [
+      el('p', { className: 'total-month' }, el('b', { textContent: total }), ` ${total === 1 ? 'treino' : 'treinos'} do plano`),
+      el('div', { className: 'parts' }, part('done', done, 'feito', 'feitos'), part('todo', todo, 'falta', 'faltam'), part('missed', missed, 'não feito', 'não feitos')),
+    ] : [el('p', { textContent: paused || none })]),
+    ...(total && paused ? [el('p', { textContent: paused })] : []),
+    ...(extra ? [el('div', { className: 'parts' }, part('extra', extra, 'corrida fora do plano', 'corridas fora do plano'))] : []));
+  $('cal-plan').hidden = !paused && !!(total || plan);
+  dress($('cal-plan'), plan ? 'Plano' : 'Escolher plano');
+}
+$('cal-plan').onclick = () => { const p = followedPlan(); if (p) openProgram(p.id); else renderPrograms(); };
+
+/** Um cartão por treino do dia escolhido, com o que dá para fazer. */
+function dayCards(days, day) {
+  const here = () => openCalendar(day);
+  const title = cap(asDate(day).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })) + (day === today() ? ', hoje' : '');
+  const card = (kind, state, name, text, ...buttons) => el('section', { className: 'card' },
+    el('p', { className: 'state' }, ...(kind ? [mark(kind)] : []), state), el('h2', { textContent: name }),
+    ...(text ? [el('p', { textContent: text })] : []), ...(buttons.length ? [acts(...buttons)] : []));
+  const sizeOf = (w) => (metersIn(w) ? sizeText(w) : minutes(w));
+  const start = (w) => act('Começar', (e) => begin(w, e.currentTarget), 'main');
+  const plan = (name) => act(name, () => openDay(asDate(day), here), '', `${name} o treino de ${dayName(weekday(day))}`);
+  const cards = (days.get(day) ?? []).map(({ kind, item, program, at, log, of }) => {
+    if (log) {
+      const meters = loggedMeters(log);
+      const text = [fmt(sum(log.done)), ...(meters ? [`${fmtKm(meters)} km`] : []), ...(log.manual ? ['anotado à mão'] : [])].join(', ');
+      const when = of ? `. Treino de ${dayText(of)}` : item && stamp(at) !== day ? ` em ${dayText(stamp(at))}` : '';
+      return card(kind, `${kind === 'extra' ? 'Fora do plano' : 'Feito'}${when}`, item?.name ?? log.name, text, act('Registro', () => openRun(log), '', 'Ver no Registro'));
+    }
+    const mine = (time) => () => { markSession(program.id, item.id, time); renderCalendar(); sync(); };
+    if (kind === 'done') return card(kind, `Feito${stamp(at) === day ? '' : ` em ${dayText(stamp(at))}`}`, item.name, sizeOf(item), act('Desmarcar', mine(0)));
+    // O treino de hoje pode vir encurtado, como no cartão da tela Treinos.
+    const w = day === today() ? playable(program, item) : item;
+    return card(kind, kind === 'todo' ? 'Do plano' : 'Não feito', w.name, sizeOf(w), start(playable(program, item)),
+      ...(program.plan.ended ? [] : [act('Editar', () => editSession(program.id, item, here))]),
+      ...(kind === 'missed' ? [act('Feito', mine(markTime(item, Date.now())), '', 'Marcar como feito')] : []));
+  });
+  const agenda = agendaOn(days, day);
+  if (agenda) cards.push(card('agenda', 'Da agenda', agenda.w.name, sizeOf(agenda.w), start(agenda.w), plan('Trocar')));
+  if (!cards.length) cards.push(day < today() ? card('', 'Dia livre', 'Nenhum treino') : card('', 'Dia livre', 'Nenhum treino', '', plan('Planejar')));
+  return [el('h2', { className: 'day-title', textContent: title }), ...cards];
 }
 
 function renderSaved() {
@@ -334,7 +467,8 @@ function setDay(day, value) {
   sync();
 }
 
-function openDay(date) {
+function openDay(date, from) {
+  $('day-back').onclick = from;
   const day = date.getDay();
   const planned = followedPlan() && planOf(date);
   $('day-plan').hidden = !planned?.program;
@@ -345,7 +479,7 @@ function openDay(date) {
   const known = now === FROM_PROGRAM ? !!program : workouts.some((w) => w.id === now);
   const choice = (value, title, sub) => {
     const on = value === (known ? now : '');
-    const b = el('button', { onclick: () => { setDay(day, value); renderHome(); } },
+    const b = el('button', { onclick: () => { setDay(day, value); from(); } },
       el('span', {}, el('b', { textContent: title }), ...(sub ? [el('small', { textContent: sub })] : [])), ...(on ? [icon('ok')] : []));
     b.setAttribute('aria-pressed', on);
     return el('li', {}, b);
@@ -357,7 +491,6 @@ function openDay(date) {
     ...pinnedFirst(workouts).map((w) => choice(w.id, w.name, sizeText(w))));
   show('day');
 }
-$('day-back').onclick = () => renderHome();
 
 const changeProgram = (id, change) => {
   programs = programs.map((p) => (p.id === id ? changed({ ...p, ...change(p) }) : p));
@@ -761,16 +894,13 @@ function overText(p, item) {
   return metersIn(item) > most ? `Está acima do indicado, que é até ${kmText(most)}. ` : '';
 }
 
-/** Edita um treino do plano ou do programa, só naquele dia. `home`: volta para a tela Treinos. */
-function editSession(id, item, home = false) {
-  const back = () => {
-    if (home) { renderHome(); return; }
-    openProgram(id, item.id);
-  };
+/** Edita um treino do plano ou do programa, só naquele dia. `from` abre a tela que pediu a edição; sem ela, volta ao plano. */
+function editSession(id, item, from = null) {
+  const back = from ?? (() => openProgram(id, item.id));
   const store = (change, text) => {
     changeProgram(id, change);
     back();
-    if (home) notice(text);
+    if (from === renderHome) notice(text);
     sync();
   };
   const p = programs.find((x) => x.id === id);
@@ -945,11 +1075,18 @@ function record({ w, startedAt, done, completed, id, track, atEnd }, plannedOnly
   return item;
 }
 
-function openLog(y, m) {
-  openItem = null;
+function openLog(y, m, item = null) {
+  openItem = item;
   if (streetsFailed) forgetMaps(); // tenta buscar as ruas outra vez
   renderLog(y, m);
   show('log');
+}
+
+/** Abre o Registro com os detalhes de uma corrida à vista. */
+function openRun({ id, start }) {
+  const d = new Date(start);
+  openLog(d.getFullYear(), d.getMonth(), id);
+  $(`corrida-${id}`).closest('li').scrollIntoView({ block: 'center' });
 }
 
 /** Tempo somado do mês, curto o bastante para um número grande. */
@@ -978,14 +1115,6 @@ function renderLog(y, m) {
   $('log-total-box').hidden = !s.count;
   [$('log-total').textContent, $('log-total-unit').textContent] = longTime(s.total);
   $('log-time').textContent = s.count ? `${longTime(s.running)[0]}${s.running < 3570 ? ' min' : ''} correndo.${tagText(s)}` : 'Nenhum treino neste mês.';
-  const blanks = Array.from({ length: new Date(y, m, 1).getDay() }, () => el('span'));
-  const days = Array.from({ length: new Date(y, m + 1, 0).getDate() }, (_, i) => {
-    const n = s.days[i + 1] || 0;
-    const d = el('span', { textContent: i + 1, className: n ? 'on' : '' });
-    if (n) d.setAttribute('aria-label', `Dia ${i + 1}: ${countText(n)}`);
-    return d;
-  });
-  $('log-days').replaceChildren(...['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].map((t) => el('b', { textContent: t })), ...blanks, ...days);
   $('streets').hidden = streets || !s.items.some((i) => i.gps);
   near.disconnect();
   $('log-list').replaceChildren(...s.items.map((it) => {
@@ -1263,6 +1392,7 @@ function renderAccount() {
 function refresh() {
   if (!$('home').hidden) renderProgramRow();
   renderWeek();
+  if (!$('calendar').hidden) renderCalendar();
   renderSaved();
   renderAccount();
   if (!$('log').hidden) renderLog(view.y, view.m);

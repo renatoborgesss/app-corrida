@@ -19,7 +19,8 @@
 <body>
 <svg class="sprite" aria-hidden="true">
   <symbol id="i-treinos" viewBox="0 0 24 24"><path d="M4 20v-6M9.3 20V8M14.6 20v-9M20 20V4"/></symbol>
-  <symbol id="i-registro" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/></symbol>
+  <symbol id="i-calendario" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/></symbol>
+  <symbol id="i-lista" viewBox="0 0 24 24"><path d="M9.5 6H20M9.5 12H20M9.5 18H20M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></symbol>
   <symbol id="i-ajustes" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/></symbol>
   <symbol id="i-novo" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-volta" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
@@ -56,9 +57,9 @@
 </svg>
 
 <main id="home" class="page">
-  <header><h1>Treinos</h1><button id="new" class="btn light round" aria-label="Novo treino"><svg><use href="#i-novo"/></svg></button></header>
+  <header><h1>Treinos</h1><button id="open-calendar" class="btn light round" aria-label="Calendário do mês"><svg><use href="#i-calendario"/></svg></button><button id="new" class="btn light round" aria-label="Novo treino"><svg><use href="#i-novo"/></svg></button></header>
+  <div class="monthnav"><button id="week-prev" class="btn round" aria-label="Semana anterior"><svg><use href="#i-volta"/></svg></button><button id="week-name" aria-live="polite"></button><button id="week-next" class="btn round" aria-label="Próxima semana"><svg><use href="#i-vai"/></svg></button></div>
   <div id="week"></div>
-  <p id="week-msg" class="hint">Toque em um dia para planejar o treino dele.</p>
   <section id="resume" class="card" hidden>
     <p id="resume-text"></p>
     <div class="acts"><button type="button" id="resume-end" class="act main"><svg><use href="#i-fim"/></svg><span>Finalizar</span></button><button type="button" id="resume-yes" class="act main"><svg><use href="#i-play"/></svg><span>Continuar</span></button><button type="button" id="resume-no" class="act danger"><svg><use href="#i-lixo"/></svg><span>Descartar</span></button></div>
@@ -143,6 +144,14 @@
   </form>
 </main>
 
+<main id="calendar" class="page" hidden>
+  <header><button id="cal-back" class="btn light round" aria-label="Voltar"><svg><use href="#i-volta"/></svg></button><h1>Calendário</h1></header>
+  <div class="monthnav"><button id="cal-prev" class="btn round" aria-label="Mês anterior"><svg><use href="#i-volta"/></svg></button><h2 id="cal-month" aria-live="polite"></h2><button id="cal-next" class="btn round" aria-label="Próximo mês"><svg><use href="#i-vai"/></svg></button></div>
+  <div id="cal-top"><div id="cal-count"></div><button type="button" id="cal-plan" class="act" hidden></button></div>
+  <div id="cal-days" class="card"></div>
+  <div id="cal-day" aria-live="polite"></div>
+</main>
+
 <main id="day" class="page" hidden>
   <header><button id="day-back" class="btn light round" aria-label="Voltar"><svg><use href="#i-volta"/></svg></button><h1 id="day-name"></h1></header>
   <p class="hint">O que você escolher vale toda semana.</p>
@@ -167,7 +176,7 @@
   <section class="card">
     <p id="prog-count"></p>
     <progress id="prog-bar" max="1" value="0" aria-labelledby="prog-count"></progress>
-    <div class="acts"><button type="button" id="prog-follow" class="act"><svg><use href="#i-marca"/></svg><span>Seguir</span></button><button type="button" id="plan-pause" class="act"><svg><use href="#i-pausa"/></svg><span>Pausar</span></button><button type="button" id="plan-days" class="act"><svg><use href="#i-registro"/></svg><span>Mudar dias</span></button><button type="button" id="plan-end" class="act"><svg><use href="#i-para"/></svg><span>Encerrar</span></button></div>
+    <div class="acts"><button type="button" id="prog-follow" class="act"><svg><use href="#i-marca"/></svg><span>Seguir</span></button><button type="button" id="plan-pause" class="act"><svg><use href="#i-pausa"/></svg><span>Pausar</span></button><button type="button" id="plan-days" class="act"><svg><use href="#i-calendario"/></svg><span>Mudar dias</span></button><button type="button" id="plan-end" class="act"><svg><use href="#i-para"/></svg><span>Encerrar</span></button></div>
   </section>
   <section id="prog-days-box" class="card">
     <h2>Dias do programa</h2>
@@ -196,7 +205,6 @@
     <p class="stat" id="log-total-box"><b id="log-total"></b> <span id="log-total-unit"></span></p>
   </div>
   <p id="log-time"></p>
-  <div id="log-days" class="card"></div>
   <section id="streets" class="card" hidden>
     <h2>Ruas nos mapas</h2>
     <p>Ligue uma vez e vale para todas as corridas. As ruas vêm do OpenStreetMap, que recebe a região da rota e o seu endereço de internet.</p>
@@ -242,14 +250,14 @@
     <p>No iPhone, abra no Safari, toque em Compartilhar e em “Adicionar à Tela de Início”. No Android, abra o menu do Chrome e toque em “Instalar app”.</p>
     <p>Instale antes de começar a registrar: o app instalado guarda os dados separado do navegador, e o Safari pode apagar os dados de um site que você fica dias sem abrir.</p>
   </section>
-  <p id="version">Versão 17</p>
+  <p id="version">Versão 18</p>
 </main>
 
 <button id="mini" hidden><span><b id="mini-phase"></b><small id="mini-next">Voltar ao timer</small></span><span id="mini-clock"></span></button>
 
 <nav id="tabs" aria-label="Telas">
   <button data-go="home"><svg><use href="#i-treinos"/></svg>Treinos</button>
-  <button data-go="log"><svg><use href="#i-registro"/></svg>Registro</button>
+  <button data-go="log"><svg><use href="#i-lista"/></svg>Registro</button>
   <button data-go="settings"><svg><use href="#i-ajustes"/></svg>Ajustes</button>
 </nav>
 
@@ -269,7 +277,7 @@
   <div id="gps" class="stats" hidden><p class="stat"><b id="gps-km">0,00</b> <span id="gps-unit">km</span></p><p class="stat"><b id="gps-pace">–</b> <span>min/km</span></p></div>
   <div id="pl-strip" class="strip"><i id="head"></i></div>
   <div id="controls">
-    <div class="acts"><button type="button" id="prev" class="act" aria-label="Voltar bloco"><svg><use href="#i-antes"/></svg><span>Voltar</span></button><button type="button" id="skip" class="act" aria-label="Pular bloco"><svg><use href="#i-pula"/></svg><span>Pular</span></button><button type="button" id="stop" class="act"><svg><use href="#i-para"/></svg><span>Encerrar</span></button><button type="button" id="end-plan" class="act" aria-label="Finalizar sem o tempo extra" hidden><svg><use href="#i-fim"/></svg><span>Sem o extra</span></button><button type="button" id="browse" class="act" aria-label="Ver treinos"><svg><use href="#i-treinos"/></svg><span>Treinos</span></button><button type="button" id="lock" class="act" aria-label="Travar tela"><svg><use href="#i-trava"/></svg><span>Travar</span></button><button type="button" id="see-log" class="act" aria-label="Ver registro de corridas" hidden><svg><use href="#i-registro"/></svg><span>Registro</span></button></div>
+    <div class="acts"><button type="button" id="prev" class="act" aria-label="Voltar bloco"><svg><use href="#i-antes"/></svg><span>Voltar</span></button><button type="button" id="skip" class="act" aria-label="Pular bloco"><svg><use href="#i-pula"/></svg><span>Pular</span></button><button type="button" id="stop" class="act"><svg><use href="#i-para"/></svg><span>Encerrar</span></button><button type="button" id="end-plan" class="act" aria-label="Finalizar sem o tempo extra" hidden><svg><use href="#i-fim"/></svg><span>Sem o extra</span></button><button type="button" id="browse" class="act" aria-label="Ver treinos"><svg><use href="#i-treinos"/></svg><span>Treinos</span></button><button type="button" id="lock" class="act" aria-label="Travar tela"><svg><use href="#i-trava"/></svg><span>Travar</span></button><button type="button" id="see-log" class="act" aria-label="Ver registro de corridas" hidden><svg><use href="#i-lista"/></svg><span>Registro</span></button></div>
     <button id="by-time" class="btn" hidden><svg><use href="#i-relogio"/></svg>Sem GPS: completar por tempo</button>
     <div class="row"><button id="pause" class="btn go big"><svg><use href="#i-pausa"/></svg><span>Pausar</span></button><button id="end" class="btn go" hidden><svg><use href="#i-fim"/></svg>Finalizar</button></div>
   </div>

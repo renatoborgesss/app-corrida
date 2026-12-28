@@ -130,14 +130,11 @@ export function monthSummary(items, year, month) {
   const from = +new Date(year, month, 1);
   const to = +new Date(year, month + 1, 1);
   const list = items.filter((i) => i.start >= from && i.start < to).sort((a, b) => b.start - a.start);
-  const days = {};
   let total = 0;
   let running = 0;
   let distance = 0;
   const tags = { plano: 0, extra: 0 };
   for (const i of list) {
-    const d = new Date(i.start).getDate();
-    days[d] = (days[d] || 0) + 1;
     distance += loggedMeters(i);
     if (i.tag) tags[i.tag]++;
     for (const [type, sec] of Object.entries(i.done)) {
@@ -145,7 +142,7 @@ export function monthSummary(items, year, month) {
       if (type === 'correr' || type === 'tiro') running += sec;
     }
   }
-  return { count: list.length, total, running, distance, tags, days, items: list };
+  return { count: list.length, total, running, distance, tags, items: list };
 }
 
 // Os mesmos limites de firestore.rules: o que passa aqui também passa na conta.

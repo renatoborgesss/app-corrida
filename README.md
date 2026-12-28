@@ -2,7 +2,7 @@
 
 PWA para montar treinos de corrida, caminhada e tiro, com avisos por voz e bipe por cima da música.
 
-- `core.js`: regras do treino (etapas, avisos, tempos) e modelos prontos (`MODELS`). `app.js`: tela, som, trava. `gps.js`: distância e ritmo. `tracks.js`: rotas no aparelho. `map.js`: desenho da rota e GPX. `programs.js`: programas de semanas e modelos (`PROGRAMS`). `plans.js`: planos por objetivo (`GOALS`), datas e ajustes depois de uma parada. `sw.js`: uso sem internet.
+- `core.js`: regras do treino (etapas, avisos, tempos) e modelos prontos (`MODELS`). `app.js`: tela, som, trava. `gps.js`: distância e ritmo. `tracks.js`: rotas no aparelho. `map.js`: desenho da rota e GPX. `programs.js`: programas de semanas e modelos (`PROGRAMS`). `plans.js`: planos por objetivo (`GOALS`), datas e ajustes depois de uma parada. `calendar.js`: o que há em cada dia e a conta do mês. `sw.js`: uso sem internet.
 - Rodar: `npm start` e abrir `http://localhost:8080`. Testar: `npm test`.
 - Publicar: qualquer hospedagem estática com HTTPS. Não há build. Ao mudar arquivos, troque a versão em `sw.js` e na tela Ajustes do `index.html`.
 
@@ -44,6 +44,12 @@ Quando os blocos acabam, o app avisa e entra em tempo extra: cronômetro, distâ
 
 - A agenda (`days`, em `settings/app`) liga cada dia da semana a um treino montado ou ao valor `programa`, que pede o próximo treino do programa seguido.
 - O próximo treino é o primeiro ainda não feito: faltar um dia não pula nada. Finalizar um treino do programa marca ele como feito; encerrar antes do fim não marca.
+
+## Semana e calendário
+
+- A faixa da semana e o calendário usam a mesma lista por dia (`byDay`) e os mesmos símbolos: círculo cheio falta, visto feito, X não feito, + fora do plano, círculo vazado agenda. Tocar em um dia da faixa abre o calendário nele.
+- O treino do plano conta uma vez, no dia marcado. Se foi corrido em outro dia, a corrida aparece também no dia dela, sem contar de novo. Corridas fora do plano ficam fora do total.
+- O calendário não grava nada: é montado com os planos e o Registro. Deslizar a faixa troca a semana, menos a partir das bordas, onde o gesto é do Safari.
 
 ## Treino por distância
 

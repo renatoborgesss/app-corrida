@@ -55,7 +55,7 @@ const log = (id, y, m, d, h, done) => ({ id, start: +new Date(y, m, d, h), name:
 test('resume o mês sem misturar com os vizinhos', () => {
   const items = [log('a', 2026, 10, 30, 23, { correr: 60 }), log('b', 2026, 11, 1, 0, { correr: 100, caminhar: 50 }), log('c', 2026, 11, 31, 23, { tiro: 30 }), log('d', 2026, 11, 31, 7, { aquecer: 5 }), log('e', 2027, 0, 1, 0, { correr: 1 })];
   const s = monthSummary(items, 2026, 11);
-  assert.deepEqual([s.count, s.total, s.running, s.days], [3, 185, 130, { 1: 1, 31: 2 }]);
+  assert.deepEqual([s.count, s.total, s.running], [3, 185, 130]);
   assert.deepEqual(s.items.map((i) => i.id), ['c', 'd', 'b']);
 });
 

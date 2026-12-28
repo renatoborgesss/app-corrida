@@ -75,19 +75,48 @@ ul.cards { list-style: none; padding: 0; display: grid; gap: 8px; }
 [data-phase=extra] { --c: #dce6f8; --on: #0c1118; --f: #fff; }
 
 /* ---------- Treinos ---------- */
-#week { display: flex; justify-content: space-between; }
-#week button { padding: 0; border: 0; background: none; width: 44px; min-height: 74px; border-radius: 22px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-variant-numeric: tabular-nums; }
+#home header .btn + .btn { margin-left: -4px; } #home h1 { flex: 1; }
+#week-name { min-height: 44px; padding: 0 12px; border: 0; border-radius: 22px; background: none; font-weight: 650; display: flex; align-items: center; gap: 6px; }
+#week-name:disabled { cursor: default; }
+#week-name svg { width: 20px; height: 20px; }
+#home .monthnav { margin-block: -4px -8px; }
+#week { display: flex; justify-content: space-between; touch-action: pan-y; }
+#week button, #cal-days button { padding: 0; border: 0; background: none; width: 44px; border-radius: 22px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-variant-numeric: tabular-nums; }
+#week button { min-height: 74px; }
 #week small { font-size: 14px; line-height: 1; font-weight: 600; }
-#week b { font-size: 19px; line-height: 1.1; font-weight: 700; }
-#week i { width: 18px; height: 18px; border-radius: 9px; display: grid; place-items: center; }
-#week .planned i::before { content: ''; width: 12px; height: 12px; border-radius: 50%; border: 2.5px solid var(--ink); }
-#week .on i { background: var(--ink); color: #fff; }
-#week .missed i { background: #fff; color: var(--danger); }
-#week svg { width: 14px; height: 14px; stroke-width: 3.6; }
-#week .today { background: var(--ink); color: #fff; }
-#week .today.planned i::before { border-color: #fff; background: #fff; }
-#week .today.on i { background: #fff; color: var(--ink); }
-#week-msg { text-align: center; padding: 0; }
+#week button b { font-size: 19px; line-height: 1.1; font-weight: 700; }
+/* Símbolo do dia: a forma diz o mesmo que a cor. */
+.mark { width: 18px; height: 18px; flex: none; border-radius: 9px; display: grid; place-items: center; }
+.mark svg { width: 14px; height: 14px; stroke-width: 3.6; }
+.mark.done { background: var(--ink); color: #fff; }
+.mark.todo { background: var(--blue); border: 2px solid #fff; }
+.mark.missed { background: #fff; color: var(--danger); box-shadow: inset 0 0 0 1.5px var(--danger); } .mark.missed svg { width: 12px; height: 12px; }
+.mark.extra { background: #9cc0ff; color: var(--ink); }
+.mark.agenda { border: 2.5px solid var(--ink); transform: scale(.8); }
+#week .today, #cal-days .today { background: var(--ink); color: #fff; }
+.today .mark.done { background: #fff; color: var(--ink); }
+.today .mark.todo { background: #fff; }
+.today .mark.agenda { border-color: #fff; }
+
+/* ---------- Calendário ---------- */
+#calendar { --top: 300px; }
+#cal-top { display: flex; align-items: center; gap: 12px; padding: 0 4px; }
+#cal-count { flex: 1; min-width: 0; display: grid; gap: 6px; }
+#cal-plan { flex: none; width: 84px; }
+.total-month { font-size: 19px; font-weight: 650; } .total-month b { font-size: 34px; line-height: 1.1; font-weight: 750; letter-spacing: -.03em; }
+.parts { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.parts p { display: flex; align-items: center; gap: 5px; font-weight: 600; font-size: 16px; }
+.parts b { font-weight: 750; font-variant-numeric: tabular-nums; }
+#cal-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px 0; padding: 8px 6px 10px; justify-items: center; }
+#cal-days > b { color: var(--soft); font-size: 14px; font-weight: 650; padding-block: 2px; }
+#cal-days button { width: 100%; max-width: 44px; height: 50px; border-radius: 18px; gap: 2px; }
+#cal-days button b { font-size: 17px; line-height: 1.1; font-weight: 600; }
+#cal-days [aria-pressed=true] { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--blue); }
+#cal-day { display: grid; gap: 8px; scroll-margin: 16px; }
+.day-title { font-size: 17px; padding: 6px 4px 0; }
+#cal-day .state { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+#cal-day .state + h2 { margin-top: 4px; }
+
 #hero:empty { display: none; }
 #hero { display: grid; gap: 6px; }
 #hero .when { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 14px; font-weight: 750; letter-spacing: .02em; text-transform: uppercase; }
@@ -189,10 +218,6 @@ input[type=date] { -webkit-appearance: none; appearance: none; text-align: left;
 #log-km-box { order: -1; width: 100%; font-size: 34px; font-weight: 750; letter-spacing: -.03em; line-height: 1.1; }
 #log-time { padding: 0 4px; color: #2b3444; }
 #log-time:empty { display: none; }
-#log-days { display: grid; grid-template-columns: repeat(7, 1fr); row-gap: 2px; padding: 10px; justify-items: center; font-variant-numeric: tabular-nums; }
-#log-days b { color: var(--soft); font-size: 14px; font-weight: 650; padding-block: 4px; }
-#log-days span { width: 36px; height: 36px; border-radius: 18px; display: grid; place-items: center; }
-#log-days .on { background: var(--blue); color: #fff; font-weight: 700; }
 #log-list .run { display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 18px; border: 0; border-radius: 20px; background: none; text-align: left; }
 #log-list .day { width: 34px; font-size: 15px; line-height: 1.2; color: var(--soft); }
 #log-list .num { display: block; font-size: 21px; line-height: 1.15; color: var(--ink); white-space: nowrap; }
