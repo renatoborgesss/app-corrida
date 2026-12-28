@@ -1,8 +1,8 @@
 // Troque a versão aqui e na tela Ajustes do index.html sempre que publicar arquivos novos.
-const CACHE = 'ritmo-v16';
+const CACHE = 'ritmo-v17';
 const FILES = [
   './', 'index.html', 'app.css', 'app.js', 'core.js', 'gps.js', 'tracks.js', 'map.js', 'programs.js', 'plans.js', 'cloud.js', 'firebase.js', 'manifest.webmanifest',
-  'fonts/archivo-latin.woff2',
+  'raias.svg',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
   ...['correr', 'caminhar', 'tiro', 'aquecer', 'desaquecer', 'fim', 'contagem', 'metade', 'falta500', 'distancia', 'semgps', ...Array.from({ length: 42 }, (_, i) => `km${i + 1}`)].map((n) => `audio/${n}.mp3`),
 ];

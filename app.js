@@ -25,6 +25,24 @@ const iconButton = (name, label, className, onclick) => {
   b.setAttribute('aria-label', label);
   return b;
 };
+/* Ícone de cada ação. O nome aparece embaixo do ícone. */
+const ICONS = {
+  Começar: 'play', Editar: 'editar', Duplicar: 'copia', Fixar: 'pino', Desafixar: 'pino', Excluir: 'lixo', Apagar: 'lixo', Descartar: 'lixo',
+  Plano: 'plano', Programa: 'plano', 'Treino extra': 'novo', Feito: 'ok', Desmarcar: 'desfaz', Pausar: 'pausa', Retomar: 'play', Continuar: 'play',
+  Seguir: 'marca', Parar: 'fecha', 'Encerrar plano': 'para', Encerrar: 'para', 'Enviar GPX': 'envia', 'Esconder ruas': 'mapa', 'Voltar aos treinos': 'treinos',
+  'Repetir semana': 'copia', 'Remover semana': 'lixo', Subir: 'sobe', Descer: 'desce', Remover: 'lixo', 'Apagar os dados deste aparelho': 'lixo',
+};
+/** Põe ícone e nome no botão. Uma pergunta, como "Excluir mesmo?", mantém o ícone e fica em destaque. */
+function dress(b, name, label) {
+  if (label) b.setAttribute('aria-label', label); else b.removeAttribute('aria-label');
+  if (b.textContent.trim() === name) return b;
+  const pic = ICONS[name] ? icon(ICONS[name]) : b.querySelector('svg');
+  b.replaceChildren(...(pic ? [pic] : []), el('span', { textContent: name }));
+  b.classList.toggle('sure', name.includes('?'));
+  return b;
+}
+const act = (name, onclick, className = '', label = '') => dress(el('button', { type: 'button', className: `act ${className}`, onclick }), name, label);
+const acts = (...buttons) => el('div', { className: 'acts' }, ...buttons);
 const load = (k, fallback) => {
   try { return JSON.parse(localStorage.getItem(k)) ?? fallback; } catch { return fallback; }
 };
@@ -72,6 +90,13 @@ function show(id) {
   document.querySelectorAll('#tabs button').forEach((b) => { if (b.dataset.go === id) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   scrollTo(0, 0);
   showMini();
+  tint();
+}
+/** A barra do navegador acompanha a cor do alto da tela. */
+function tint() {
+  const player = $('player');
+  const css = getComputedStyle(player);
+  document.querySelector('meta[name=theme-color]').content = player.hidden ? '#7fa0dc' : css.getPropertyValue(player.classList.contains('dark') ? '--f' : '--c').trim() || '#7fa0dc';
 }
 
 /** Item criado com a conta aberta fica marcado como dela, mesmo antes de ser enviado. */
@@ -127,15 +152,11 @@ function togglePin(w) {
   sync();
 }
 
-/** Opções do treino. No cartão pequeno, incluem o Editar, que no grande já está à vista. */
+/** Ações do treino: à vista no treino do topo e no menu Mais dos outros. */
 function options(w, small) {
-  const item = (textContent, run, className = 'btn') => el('button', { className, textContent, onclick: () => { openMenu = null; run(w); } });
-  const box = el('div', { className: 'row opts', hidden: openMenu !== w.id },
-    ...(small ? [item('Editar', (x) => openEditor(x))] : []),
-    item('Duplicar', duplicate),
-    item(w.pin ? 'Desafixar' : 'Fixar', togglePin),
-    item('Excluir', removeWorkout, `btn${small ? ' danger' : ''}`));
-  box.id = `op-${w.id}`;
+  const item = (name, run, className) => act(name, () => { openMenu = null; run(w); }, className);
+  const box = acts(item('Editar', (x) => openEditor(x)), item('Duplicar', duplicate), item(w.pin ? 'Desafixar' : 'Fixar', togglePin), item('Excluir', removeWorkout, 'danger'));
+  if (small) { box.hidden = openMenu !== w.id; box.id = `op-${w.id}`; }
   return box;
 }
 
@@ -145,7 +166,7 @@ function moreButton(w, className) {
   more.setAttribute('aria-controls', `op-${w.id}`);
   more.onclick = () => {
     openMenu = openMenu === w.id ? null : w.id;
-    document.querySelectorAll('#home .opts').forEach((o) => { o.hidden = o.id !== `op-${openMenu}`; });
+    document.querySelectorAll('#list .acts').forEach((o) => { o.hidden = o.id !== `op-${openMenu}`; });
     document.querySelectorAll('#home [aria-expanded]').forEach((x) => x.setAttribute('aria-expanded', x === more && openMenu === w.id));
     if (openMenu) clearDock($(`op-${w.id}`));
   };
@@ -154,7 +175,8 @@ function moreButton(w, className) {
 
 /** Rola a tela se o menu aberto ficar atrás da barra de abas, do treino em andamento ou do aviso. */
 function clearDock(menu) {
-  const tops = ['tabs', 'mini', 'notice'].map((id) => $(id).getBoundingClientRect()).filter((b) => b.height).map((b) => b.top);
+  const go = document.body.classList.contains('running') ? null : $('hero').querySelector('.start');
+  const tops = [$('tabs'), $('mini'), $('notice'), ...(go && getComputedStyle(go).position === 'fixed' ? [go] : [])].map((x) => x.getBoundingClientRect()).filter((b) => b.height).map((b) => b.top);
   const over = menu.getBoundingClientRect().bottom + 12 - Math.min(innerHeight, ...tops);
   if (over > 0) scrollBy({ top: over });
 }
@@ -172,26 +194,39 @@ function renderPicker() {
   show('picker');
 }
 
-/** O primeiro da lista, fixado ou não, ganha o cartão grande. */
+const ABOUT = { aquecer: 'Caminhada leve', correr: 'Ritmo de conversa', caminhar: 'Recupere o fôlego', tiro: 'Bem rápido', desaquecer: 'Volte à calma' };
+/** Lista dos blocos do treino, na ordem. */
+function sequence(w) {
+  const all = [...(w.warmup ? [B('aquecer', w.warmup)] : []), ...w.blocks, ...(w.cooldown ? [B('desaquecer', w.cooldown)] : [])];
+  return el('section', { className: 'seq card' },
+    el('div', { className: 'seq-head' }, el('b', { textContent: 'Sequência' }), ...(w.repeats > 1 ? [el('span', { textContent: `${w.repeats} voltas` })] : [])),
+    el('ul', {}, ...all.map((b) => {
+      const li = el('li', {}, el('span', {}, el('b', { textContent: TYPES[b.type] }), el('small', { textContent: ABOUT[b.type] })), el('span', { className: 'num', textContent: b.m ? kmText(b.m) : fmt(b.dur) }));
+      li.dataset.phase = b.type;
+      return li;
+    })));
+}
+/** Dia de hoje e uma etiqueta, acima do nome do treino. */
+const heroTop = (tag) => el('p', { className: 'when' }, new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'short' }).replace('.', ''), ...(tag ? [el('span', { textContent: tag })] : []));
+const startButton = (name, onclick) => el('button', { className: 'btn go start', onclick }, icon(ICONS[name] ?? 'vai'), name);
+/** Com o GPS desligado, avisa antes do treino e leva ao ajuste. */
+const gpsOff = () => (prefs.gps ? [] : [el('button', { onclick: () => screens.settings() }, icon('ajustes'), 'GPS desligado')]);
+
+/** O primeiro da lista, fixado ou não, ganha o topo da tela. */
 function heroCard(w, today) {
   const inProgram = today?.program;
-  const phases = buildPhases(w);
-  const bar = el('div', { className: 'strip' });
-  strip(bar, phases);
-  const pill = (textContent) => el('span', { textContent });
   return [
-    el('div', { className: 'pills' }, pill(sizeText(w)), ...(w.repeats > 1 && !inProgram?.plan ? [pill(`${w.repeats} voltas`)] : []), ...(today ? [pill('Hoje')] : w.pin ? [pill('Fixado')] : []), inProgram ? el('button', { className: 'btn light', textContent: 'Editar', onclick: () => editSession(inProgram.id, w, true) }) : moreButton(w, 'light')),
+    heroTop(inProgram ? (inProgram.plan ? 'Plano' : 'Programa') : today ? 'Na agenda' : w.pin ? 'Fixado' : ''),
     el('h2', { textContent: w.name }),
-    bar,
     el('p', { className: 'sum', textContent: `${inProgram ? `${stepText(today.next)}. ` : ''}${summary(w)}` }),
     ...(today?.after ? [el('p', { className: 'sum', textContent: today.after })] : []),
-    el('div', { className: 'row' },
-      el('button', { className: 'btn start', textContent: 'Começar', onclick: (e) => begin(w, e.currentTarget) }),
-      inProgram ? el('button', { className: 'btn edit long', textContent: inProgram.plan ? 'Plano' : 'Programa', onclick: () => openProgram(inProgram.id) })
-        : el('button', { className: 'btn edit', textContent: 'Editar', onclick: () => openEditor(w) })),
-    ...(inProgram ? [] : [options(w)]),
+    el('p', { className: 'meta' }, icon('relogio'), sizeText(w), ...gpsOff()),
+    inProgram ? acts(act('Editar', () => editSession(inProgram.id, w, true)), ...planActs(inProgram)) : options(w),
+    sequence(w),
+    startButton('Começar', (e) => begin(w, e.currentTarget)),
   ];
 }
+const planActs = (p) => [act(p.plan ? 'Plano' : 'Programa', () => openProgram(p.id)), ...(p.plan ? [act('Treino extra', () => $('extra-row').click())] : [])];
 
 function smallCard(w) {
   const phases = buildPhases(w);
@@ -221,6 +256,7 @@ function renderList() {
   $('empty').hidden = workouts.length > 0 || !!plan;
   $('hero').replaceChildren(...(plan ? planHero(plan) : first ? heroCard(first.w, today) : []));
   renderProgramRow();
+  $('extra-row').hidden = !!plan; // quem segue um plano tem o botão no topo
   $('list').replaceChildren(...rest.map(smallCard));
 }
 
@@ -228,6 +264,7 @@ function renderHome() {
   renderList();
   const s = run ? null : savedSession();
   $('resume').hidden = !s;
+  dress($('resume-no'), 'Descartar');
   if (s) {
     $('resume-text').textContent = s.ended ? `Falta finalizar o treino “${s.w.name}”. Ele tem ${fmt(sum(addSpan(openEnded(s.phases), s.mark, s.until, { ...s.done })))}.`
       : 'Você tem um treino em andamento.';
@@ -374,8 +411,8 @@ let openSession = null; // treino que acabou de ser editado, para a tela voltar 
 function openProgram(id, focus = null) {
   shown = id;
   openSession = focus;
-  $('prog-del').textContent = 'Excluir';
-  $('plan-end').textContent = 'Encerrar plano';
+  dress($('prog-del'), 'Excluir');
+  dress($('plan-end'), 'Encerrar', 'Encerrar plano');
   renderProgram();
   show('program');
   if (focus) $('prog-weeks').querySelector(`[data-session="${focus}"]`)?.scrollIntoView({ block: 'center' });
@@ -389,13 +426,13 @@ function renderProgram() {
   $('prog-name').textContent = p.name;
   $('prog-count').textContent = `${s.count} de ${s.total} treinos feitos em ${weeksText(p)}`;
   $('prog-bar').value = s.count / s.total;
-  $('prog-follow').textContent = on ? 'Parar de seguir' : 'Seguir este programa';
+  dress($('prog-follow'), on ? 'Parar' : 'Seguir', on ? 'Parar de seguir' : 'Seguir este programa');
   $('prog-days-box').hidden = !on || !!p.plan;
   $('prog-follow').hidden = $('prog-edit').hidden = $('prog-copy').hidden = !!p.plan;
-  $('plan-row').hidden = $('plan-end').hidden = !p.plan || !!p.plan.ended || isFinished(p);
+  $('plan-pause').hidden = $('plan-days').hidden = $('plan-end').hidden = !p.plan || !!p.plan.ended || isFinished(p);
   if (p.plan) {
     $('prog-count').textContent = planState(p);
-    $('plan-pause').textContent = p.plan.paused ? 'Retomar' : 'Pausar';
+    dress($('plan-pause'), p.plan.paused ? 'Retomar' : 'Pausar', p.plan.paused ? 'Retomar plano' : 'Pausar plano');
     $('plan-days').disabled = !!p.plan.paused;
   }
   $('prog-days').replaceChildren(...WEEKDAYS.map((n) => {
@@ -422,10 +459,9 @@ function renderProgram() {
           el('span', {}, el('b', { textContent: item.name }), when), el('span', { className: 'num', textContent: p.plan ? minutes(item) : sizeText(item) })),
         el('div', { className: 'more' }, bar, el('p', { textContent: summary(item) }),
           ...(item.orig ? [el('p', { textContent: `Editado por você. O plano previa: ${lower(summary(original(item)))}. ${done ? '' : overText(p, item)}` })] : []),
-          el('div', { className: 'row' },
-          el('button', { className: 'btn light', textContent: 'Começar', onclick: (e) => begin(playable(p, item), e.currentTarget) }),
-            ...(done || !canEdit ? [] : [el('button', { className: 'btn', textContent: 'Editar', onclick: () => editSession(p.id, item) })])),
-          el('button', { className: 'btn mark', textContent: done ? 'Desmarcar' : 'Marcar como feito', onclick: () => { markSession(p.id, item.id, done ? 0 : markTime(item, Date.now())); renderProgram(); sync(); } })));
+          acts(act('Começar', (e) => begin(playable(p, item), e.currentTarget), 'main'),
+            ...(done || !canEdit ? [] : [act('Editar', () => editSession(p.id, item))]),
+            act(done ? 'Desmarcar' : 'Feito', () => { markSession(p.id, item.id, done ? 0 : markTime(item, Date.now())); renderProgram(); sync(); }, '', done ? '' : 'Marcar como feito'))));
       box.dataset.session = item.id;
       return box;
     });
@@ -440,7 +476,7 @@ $('prog-follow').onclick = () => {
   const stop = shown === prefs.program;
   const old = followedPlan();
   if (!stop && old && isActive(old)) {
-    if ($('prog-follow').textContent !== 'Encerrar o plano atual?') { $('prog-follow').textContent = 'Encerrar o plano atual?'; return; }
+    if ($('prog-follow').textContent !== 'Encerrar o plano atual?') { dress($('prog-follow'), 'Encerrar o plano atual?'); return; }
   }
   if (!stop && old) endPlan(old);
   // Parou de seguir: os dias do programa voltam a ser de descanso.
@@ -454,7 +490,7 @@ $('prog-copy').onclick = () => {
   addProgram({ ...fromModel({ name: copyName(p.name, programs.map((x) => x.name)), weeks: p.weeks.map((w) => w.items) }, newId) });
 };
 $('prog-del').onclick = () => {
-  if ($('prog-del').textContent === 'Excluir') { $('prog-del').textContent = 'Excluir mesmo?'; return; }
+  if ($('prog-del').textContent === 'Excluir') { dress($('prog-del'), 'Excluir mesmo?'); return; }
   const gone = programs.find((p) => p.id === shown);
   programs = programs.filter((p) => p !== gone);
   savePrograms();
@@ -484,22 +520,20 @@ function planState(p) {
 }
 
 const nextText = (p) => { const s = nextAfter(p, today()); return s ? `Depois: ${s.item.name}, ${longDay(s.item.day)}` : 'É o último treino do plano'; };
-const heroButtons = (...buttons) => el('div', { className: 'row' }, ...buttons);
-const openThis = (p) => el('button', { className: 'btn edit long', textContent: 'Plano', onclick: () => openProgram(p.id) });
 
 /** Cartão grande de quem segue um plano: treino de hoje, descanso, pausa ou conclusão. */
 function planHero(p) {
   const title = (textContent) => el('h2', { textContent });
   const text = (textContent) => el('p', { className: 'sum', textContent });
-  const go = (textContent, onclick) => el('button', { className: 'btn start', textContent, onclick });
+  const card = (name, about, ...go) => [heroTop(p.name), title(name), text(about), acts(...planActs(p)), ...go];
   if (isFinished(p)) {
     const m = logs.filter((l) => stamp(l.start) >= p.plan.start).reduce((a, l) => a + loggedMeters(l), 0);
     const after = goalAfter(p.plan.goal);
-    return [title('Plano concluído'), text(`${p.name}: ${countText(score(p, today()).count)}${m ? `, ${fmtKm(m)} km no total` : ''}.${after ? ` O próximo objetivo é ${after.name}.` : ''}`),
-      heroButtons(go(after ? 'Próximo' : 'Planos', () => (after ? openPlanner(after) : renderPrograms())), openThis(p))];
+    return card('Plano concluído', `${p.name}: ${countText(score(p, today()).count)}${m ? `, ${fmtKm(m)} km no total` : ''}.${after ? ` O próximo objetivo é ${after.name}.` : ''}`,
+      startButton(after ? `Planejar ${after.name}` : 'Ver planos', () => (after ? openPlanner(after) : renderPrograms())));
   }
-  if (p.plan.paused) return [title('Plano pausado'), text(`${p.name}. Ao retomar, o app ajusta os treinos aos dias parados.`), heroButtons(go('Retomar', () => pausePlan(p)), openThis(p))];
-  if (['back', 'restart'].includes(late(p, logs, today())?.kind)) return [title('Bom ter você de volta'), text('Ajuste o plano no cartão acima para ver o próximo treino.'), heroButtons(openThis(p))];
+  if (p.plan.paused) return card('Plano pausado', 'Ao retomar, o app ajusta os treinos aos dias parados.', startButton('Retomar', () => pausePlan(p)));
+  if (['back', 'restart'].includes(late(p, logs, today())?.kind)) return card('Bom ter você de volta', 'Ajuste o plano no cartão acima para ver o próximo treino.');
   const now = sessionOn(p, today());
   if (now) {
     const { items } = p.weeks[now.week];
@@ -511,7 +545,7 @@ function planHero(p) {
     });
   }
   const ran = Object.values(p.done).some((at) => stamp(at) === today());
-  return [title(ran ? 'Treino de hoje feito' : 'Hoje é descanso'), text(nextText(p)), heroButtons(openThis(p))];
+  return card(ran ? 'Treino de hoje feito' : 'Hoje é descanso', nextText(p));
 }
 
 let pending = load('pergunta', null); // treino incompleto do plano, à espera de resposta
@@ -520,7 +554,7 @@ function renderAsk(p) {
   const box = $('ask');
   const fill = (title, text, buttons) => {
     box.hidden = false;
-    box.replaceChildren(el('h2', { textContent: title }), el('p', { textContent: text }), el('div', { className: 'row opts' }, ...buttons.map(([textContent, run], i) => el('button', {
+    box.replaceChildren(el('h2', { textContent: title }), el('p', { textContent: text }), el('div', { className: 'row' }, ...buttons.map(([textContent, run], i) => el('button', {
       className: `btn${i ? '' : ' light'}`, textContent, onclick: () => { run(); renderHome(); sync(); },
     }))));
   };
@@ -587,7 +621,7 @@ $('plan-days').onclick = () => {
   show('planner');
 };
 $('plan-end').onclick = () => {
-  if ($('plan-end').textContent === 'Encerrar plano') { $('plan-end').textContent = 'Encerrar mesmo?'; return; }
+  if ($('plan-end').textContent === 'Encerrar') { dress($('plan-end'), 'Encerrar mesmo?'); return; }
   endPlan(programs.find((x) => x.id === shown));
   renderProgram();
   sync();
@@ -786,12 +820,12 @@ function renderPlan() {
         el('span', { className: 'num', textContent: sizeText(item) }), drop);
     })),
     sessionPicker(items, i + 1),
-    el('div', { className: 'row' },
-      el('button', { className: 'btn', textContent: 'Repetir semana', disabled: plan.weeks.length >= MAX_WEEKS, onclick: () => {
+    acts(
+      Object.assign(act('Repetir semana', () => {
         plan.weeks.splice(i + 1, 0, { items: items.map((x) => ({ ...structuredClone(x), id: newId() })) });
         renderPlan();
-      } }),
-      el('button', { className: 'btn', textContent: 'Remover semana', disabled: plan.weeks.length === 1, onclick: () => { plan.weeks.splice(i, 1); renderPlan(); } })))));
+      }), { disabled: plan.weeks.length >= MAX_WEEKS }),
+      Object.assign(act('Remover semana', () => { plan.weeks.splice(i, 1); renderPlan(); }, 'danger'), { disabled: plan.weeks.length === 1 })))));
   $('pe-add').disabled = plan.weeks.length >= MAX_WEEKS;
 }
 $('pe-add').onclick = () => { plan.weeks.push({ items: [] }); renderPlan(); };
@@ -852,7 +886,7 @@ function setPrefs(next) {
   return ok;
 }
 const changePrefs = (change) => setPrefs({ ...prefs, up: undefined, by: account?.uid ?? ownerOf(prefs), ...change, at: Date.now() });
-const labelGps = () => { $('gps-label').textContent = $('use-gps').checked ? 'GPS ligado' : 'GPS desligado'; };
+const labelGps = () => { $('gps-label').textContent = $('use-gps').checked ? 'Ligado: mede distância e ritmo com a tela acesa' : 'Desligado: bom para a esteira'; };
 setPrefs(prefs);
 let account = load('conta', null); // { uid, email } de quem entrou
 let removed = load('apagados', []); // [{ kind, id, uid }] ainda não apagados na conta
@@ -955,9 +989,8 @@ function renderLog(y, m) {
   $('streets').hidden = streets || !s.items.some((i) => i.gps);
   near.disconnect();
   $('log-list').replaceChildren(...s.items.map((it) => {
-    const del = el('button', { className: 'btn danger', textContent: 'Apagar' });
-    del.onclick = () => {
-      if (del.textContent === 'Apagar') { del.textContent = 'Apagar mesmo?'; return; }
+    const del = act('Apagar', () => {
+      if (del.textContent === 'Apagar') { dress(del, 'Apagar mesmo?'); return; }
       const gone = logs.find((x) => x.id === it.id);
       if (gone?.up) forget('runs', it.id, gone.up);
       logs = logs.filter((x) => x.id !== it.id);
@@ -975,7 +1008,7 @@ function renderLog(y, m) {
         }],
         ['Manter como feito', () => {}],
       ], false);
-    };
+    }, 'danger');
     const { gps } = it;
     const start = new Date(it.start);
     const when = start.toLocaleString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', ...(!it.manual && { hour: '2-digit', minute: '2-digit' }) });
@@ -983,12 +1016,10 @@ function renderLog(y, m) {
     const secs = gps ? gps.moving : sum(it.done);
     const more = el('div', { className: 'more', id: `corrida-${it.id}`, hidden: openItem !== it.id },
       el('p', { textContent: `${cap(when)}${it.completed ? '' : '. Encerrado antes do fim'}${it.manual ? '. Anotado à mão' : ''}` }));
-    if (gps) {
-      more.append(el('p', { textContent: gpsText(gps) }),
-        el('button', { className: 'btn gpx', textContent: 'Exportar GPX', hidden: !gpxFiles.has(it.id), onclick: () => deliver(gpxFiles.get(it.id)) }));
-      if (streets) more.append(el('button', { className: 'btn', textContent: 'Esconder ruas', onclick: () => setStreets(false) }));
-    }
-    more.append(del);
+    const share = act('Enviar GPX', () => deliver(gpxFiles.get(it.id)), 'gpx');
+    share.hidden = !gpxFiles.has(it.id);
+    if (gps) more.append(el('p', { textContent: gpsText(gps) }));
+    more.append(acts(...(gps ? [share] : []), ...(gps && streets ? [act('Esconder ruas', () => setStreets(false))] : []), del));
     const row = el('button', { className: 'run', onclick: () => {
       more.hidden = !more.hidden;
       row.setAttribute('aria-expanded', !more.hidden);
@@ -1404,7 +1435,7 @@ $('acc-out').onclick = () => {
   const who = account?.uid;
   cloud.signOut().then(() => {
     left = who;
-    $('acc-wipe').textContent = 'Apagar os dados deste aparelho';
+    dress($('acc-wipe'), 'Apagar os dados deste aparelho');
     $('acc-msg').textContent = 'Você saiu. Uma cópia dos dados continua neste aparelho.';
     renderAccount();
   }, () => { $('acc-msg').textContent = 'Não consegui sair agora.'; });
@@ -1412,7 +1443,7 @@ $('acc-out').onclick = () => {
 $('acc-wipe').onclick = async () => {
   const b = $('acc-wipe');
   const ask = 'Apagar mesmo? Continua na sua conta';
-  if (b.textContent !== ask) { b.textContent = ask; return; }
+  if (b.textContent !== ask) { dress(b, ask); return; }
   const who = left;
   // Só sai daqui o que a conta já tem.
   const tracks = await allTracks().then((all) => new Set(all.map((t) => t.id)), () => null);
@@ -1490,10 +1521,13 @@ function renderBlocks() {
     const time = el('span', { className: 'time' });
     timeInputs(time, `Bloco ${i + 1}`, b.dur, (v) => { b.dur = v; });
     const move = (d) => () => { draft.blocks.splice(i + d, 0, ...draft.blocks.splice(i, 1)); renderBlocks(); };
-    li.append(sel, time, el('div', { className: 'ops' },
-      el('button', { type: 'button', textContent: 'Subir', disabled: i === 0, onclick: move(-1) }),
-      el('button', { type: 'button', textContent: 'Descer', disabled: i === draft.blocks.length - 1, onclick: move(1) }),
-      el('button', { type: 'button', textContent: 'Remover', disabled: draft.blocks.length === 1, onclick: () => { draft.blocks.splice(i, 1); renderBlocks(); } })));
+    const op = (name, disabled, onclick) => {
+      const b = el('button', { type: 'button', disabled, onclick }, icon(ICONS[name]));
+      b.setAttribute('aria-label', `${name} bloco ${i + 1}`);
+      return b;
+    };
+    li.append(sel, time, el('div', { className: 'ops' }, op('Subir', i === 0, move(-1)), op('Descer', i === draft.blocks.length - 1, move(1)),
+      op('Remover', draft.blocks.length === 1, () => { draft.blocks.splice(i, 1); renderBlocks(); })));
     return li;
   }));
   refreshTotal();
@@ -1582,7 +1616,7 @@ $('extra-row').onclick = () => {
   $('extra-hint').textContent = plan ? 'Entra no Registro com a etiqueta Extra. O plano continua como está.' : 'Entra no Registro ao finalizar.';
   $('extra-list').replaceChildren(...pinnedFirst(workouts).map((w) => pick(w.name, metersIn(w) ? summary(w) : `${sizeText(w)}. ${summary(w)}`, (e) => begin(w, e.currentTarget.querySelector('b')))));
   $('extra-saved').hidden = !workouts.length;
-  $('free').textContent = 'Corrida livre';
+  $('free').replaceChildren(icon('play'), 'Corrida livre');
   show('extra');
 };
 $('free').onclick = (e) => begin({ id: 'livre', name: 'Corrida livre', free: true, warmup: 0, cooldown: 0, repeats: 1, blocks: [B('correr', OPEN)] }, e.currentTarget);
@@ -1721,7 +1755,7 @@ async function testSound() {
     log.estadoSessao = session?.state ?? '-';
   }
   log.nivel = peak.toFixed(2);
-  report = `Running 67 v16 | ${Object.entries(log).map(([k, v]) => `${k}: ${v}`).join(' | ')} | instalado: ${standalone} | ${navigator.userAgent}`;
+  report = `Running 67 v17 | ${Object.entries(log).map(([k, v]) => `${k}: ${v}`).join(' | ')} | instalado: ${standalone} | ${navigator.userAgent}`;
   $('diag').textContent = report;
   $('diag-box').hidden = false;
   if (!ok || peak < 0.05) {
@@ -1855,8 +1889,8 @@ function savedSession() {
 /** Começa um treino; se já houver um em andamento, pede confirmação no próprio botão. */
 function begin(w, button) {
   if (run && button.textContent !== 'Encerrar o atual?') {
-    button.textContent = 'Encerrar o atual?';
-    button.removeAttribute('aria-label');
+    if (button.classList.contains('act')) dress(button, 'Encerrar o atual?');
+    else { button.textContent = 'Encerrar o atual?'; button.removeAttribute('aria-label'); }
     button.classList.add('ask');
     return;
   }
@@ -2022,18 +2056,20 @@ function draw() {
     if (run.w.free) $('next').textContent = p ? 'Finalize quando quiser' : 'Depois: correr até você finalizar';
     if (open) $('next').textContent = `km até completar ${kmText(open.m)}`;
     controls();
+    tint();
     player.classList.remove('flash');
     if (!first) { void player.offsetWidth; player.classList.add('flash'); }
   }
   player.toggleAttribute('data-open', !!open);
+  player.toggleAttribute('data-free', !!run.w.free);
   const clock = open ? fmtKm(Math.max(0, open.m - covered())) : extra ? `+${fmt(Math.floor(pos - run.total))}` : run.w.free && !lead ? fmt(Math.floor(pos)) : fmt(Math.ceil(lead ? -pos : p.end - pos));
   setClock(clock);
-  // O cartão escurece de cima para baixo conforme o bloco passa.
-  $('level').style.transform = `scaleY(${run.w.free ? 0 : open ? Math.min(1, covered() / open.m) : p ? (pos - p.start) / p.dur : 0})`;
+  // A barra enche conforme o bloco passa.
+  $('level').style.transform = `scaleX(${run.w.free ? 0 : open ? Math.min(1, covered() / open.m) : p ? (pos - p.start) / p.dur : 0})`;
   $('by-time').hidden = !open || !troubled();
   $('left').textContent = run.w.free ? '' : metersIn(run.w) && !run.w.took ? `Tempo ${fmt(sum(run.done))}` : extra ? `Total ${fmt(sum(run.done))}` : `Faltam ${fmt(Math.ceil(run.total - Math.max(0, pos)))}`;
   $('head').style.width = `${Math.min(1, Math.max(0, headAt(pos, i, open))) * 100}%`;
-  $('pause').textContent = run.paused ? 'Continuar' : 'Pausar';
+  dress($('pause'), run.paused ? 'Continuar' : 'Pausar');
   drawGps();
   $('mini').dataset.phase = $('player').dataset.phase;
   $('mini-phase').textContent = $('phase').textContent;
@@ -2106,8 +2142,9 @@ function finish(plannedOnly) {
   player.classList.remove('locked', 'flash');
   $('phase').textContent = 'Concluído';
   player.dataset.phase = 'fim';
+  tint();
   player.removeAttribute('data-open');
-  $('level').style.transform = 'scaleY(0)';
+  $('level').style.transform = 'scaleX(0)';
   setClock(fmt(total));
   if (item) {
     const d = new Date(item.start);
@@ -2124,7 +2161,7 @@ function finish(plannedOnly) {
     $('gps-pace').textContent = fmtPace(item.gps.moving / (item.gps.m / 1000));
   }
   $('head').style.width = '100%';
-  $('pause').textContent = 'Voltar aos treinos';
+  dress($('pause'), 'Voltar aos treinos');
   controls();
   refresh();
 }
@@ -2180,7 +2217,7 @@ $('end-plan').onclick = () => finish(true);
 function setLocked(on) {
   $('player').classList.toggle('locked', on);
   controls();
-  $('stop').textContent = 'Encerrar';
+  dress($('stop'), 'Encerrar');
   clearTimeout(relock);
   if (!on) armRelock();
 }
@@ -2260,7 +2297,7 @@ $('prev').onclick = () => {
   jump(pos - run.phases[i].start > 3 || i === 0 ? run.phases[i].start : run.phases[i - 1].start);
 };
 $('stop').onclick = () => {
-  if ($('stop').textContent === 'Encerrar') $('stop').textContent = 'Encerrar mesmo?';
+  if ($('stop').textContent === 'Encerrar') dress($('stop'), 'Encerrar mesmo?');
   else leave();
 };
 
@@ -2293,7 +2330,12 @@ $('resume-end').onclick = async () => {
   localStorage.removeItem('andamento');
   renderHome();
 };
-$('resume-no').onclick = () => { const s = savedSession(); if (s?.id) dropTrack(s.id).catch(() => {}); localStorage.removeItem('andamento'); renderHome(); };
+$('resume-no').onclick = () => { if ($('resume-no').textContent === 'Descartar') { dress($('resume-no'), 'Descartar mesmo?'); return; } const s = savedSession(); if (s?.id) dropTrack(s.id).catch(() => {}); localStorage.removeItem('andamento'); renderHome(); };
+
+// Cronômetro escuro: só deste aparelho.
+$('dark').checked = load('cronometro-escuro', false);
+$('dark').onchange = () => { save('cronometro-escuro', $('dark').checked); $('player').classList.toggle('dark', $('dark').checked); };
+$('player').classList.toggle('dark', $('dark').checked);
 
 $('install').hidden = standalone;
 $('safari').hidden = !/CriOS|FxiOS|EdgiOS/.test(navigator.userAgent);

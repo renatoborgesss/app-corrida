@@ -79,4 +79,4 @@ Tudo é gravado primeiro no aparelho, para funcionar sem internet, e enviado par
 
 ## Créditos
 
-Voz: modelo Piper `pt_BR-faber-medium` (base de voz CC0). Fonte: Archivo (OFL, licença em `fonts/`).
+Voz: modelo Piper `pt_BR-faber-medium` (base de voz CC0). Letra: a do próprio aparelho.

@@ -7,10 +7,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Running 67</title>
 <meta name="description" content="Monte treinos de corrida, caminhada e tiro com avisos sonoros.">
-<meta name="theme-color" content="#0e0e0f">
+<meta name="theme-color" content="#7fa0dc">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Running 67">
-<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -25,19 +25,43 @@
   <symbol id="i-volta" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
   <symbol id="i-vai" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
   <symbol id="i-mais" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></symbol>
-  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></symbol>
   <symbol id="i-ok" viewBox="0 0 24 24"><path d="M6 12.5l4 4 8-9"/></symbol>
   <symbol id="i-fecha" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
   <symbol id="i-trava" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-editar" viewBox="0 0 24 24"><path d="M4 20l1-4L16 5l3 3L8 19z"/></symbol>
+  <symbol id="i-copia" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="3"/><path d="M15.5 4.5H7A2.5 2.5 0 0 0 4.5 7v8.5"/></symbol>
+  <symbol id="i-pino" viewBox="0 0 24 24"><path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7"/></symbol>
+  <symbol id="i-lixo" viewBox="0 0 24 24"><path d="M5 7h14M9.5 7V4.5h5V7M7 7l1 13h8l1-13"/></symbol>
+  <symbol id="i-pausa" viewBox="0 0 24 24"><path d="M8.5 6v12M15.5 6v12" stroke-width="3.6"/></symbol>
+  <symbol id="i-antes" viewBox="0 0 24 24"><path d="M18 6v12l-9-6z" fill="currentColor"/><path d="M6 6v12"/></symbol>
+  <symbol id="i-pula" viewBox="0 0 24 24"><path d="M6 6v12l9-6z" fill="currentColor"/><path d="M18 6v12"/></symbol>
+  <symbol id="i-para" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor"/></symbol>
+  <symbol id="i-fim" viewBox="0 0 24 24"><path d="M6 21V4M6 5c4-2.5 7 2 12 0v9c-5 2-8-2.5-12 0"/></symbol>
+  <symbol id="i-som" viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9.5a4 4 0 0 1 0 5M18 7a8 8 0 0 1 0 10"/></symbol>
+  <symbol id="i-sobe" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-desce" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
+  <symbol id="i-desfaz" viewBox="0 0 24 24"><path d="M9 5L4.5 9.5 9 14M5 9.5h9a5 5 0 0 1 0 10h-3"/></symbol>
+  <symbol id="i-plano" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-mapa" viewBox="0 0 24 24"><path d="M4 7l5-2.5 6 2.5 5-2.5v13L15 20l-6-2.5L4 20zM9 4.5v13M15 7v13"/></symbol>
+  <symbol id="i-envia" viewBox="0 0 24 24"><path d="M12 15V4M8 7.5L12 4l4 3.5M6 11v9h12v-9"/></symbol>
+  <symbol id="i-baixa" viewBox="0 0 24 24"><path d="M12 4v11M8 11.5l4 3.5 4-3.5M5 20h14"/></symbol>
+  <symbol id="i-carrega" viewBox="0 0 24 24"><path d="M12 15V4M8 7.5L12 4l4 3.5M5 20h14"/></symbol>
+  <symbol id="i-sai" viewBox="0 0 24 24"><path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/></symbol>
+  <symbol id="i-rota" viewBox="0 0 24 24"><circle cx="6" cy="18" r="2.3"/><circle cx="18" cy="6" r="2.3"/><path d="M8.5 18H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.5"/></symbol>
+  <symbol id="i-blocos" viewBox="0 0 24 24"><path d="M4 19v-5h4.5v5zM10 19V6h4.5v13zM16 19v-9h4v9z"/></symbol>
+  <symbol id="i-marca" viewBox="0 0 24 24"><path d="M7 4h10v16l-5-4-5 4z"/></symbol>
+  <symbol id="i-relogio" viewBox="0 0 24 24"><circle cx="12" cy="13" r="7.5"/><path d="M12 9v4l2.5 2M10 3h4"/></symbol>
+  <symbol id="i-google" viewBox="0 0 24 24"><g stroke="none"><path fill="#4285f4" d="M21.6 12.2c0-.7-.1-1.4-.2-2H12v3.9h5.4a4.6 4.6 0 0 1-2 3v2.5h3.2c1.9-1.8 3-4.4 3-7.4z"/><path fill="#34a853" d="M12 22c2.7 0 5-.9 6.6-2.4l-3.2-2.5a6 6 0 0 1-9-3.2H3.1v2.6A10 10 0 0 0 12 22z"/><path fill="#fbbc05" d="M6.4 13.9a6 6 0 0 1 0-3.8V7.5H3.1a10 10 0 0 0 0 9z"/><path fill="#ea4335" d="M12 6c1.5 0 2.8.5 3.9 1.5l2.8-2.8A10 10 0 0 0 3.1 7.5l3.3 2.6A6 6 0 0 1 12 6z"/></g></symbol>
 </svg>
 
 <main id="home" class="page">
-  <header><h1>Treinos</h1><button id="new" class="btn light"><svg><use href="#i-novo"/></svg>Novo treino</button></header>
+  <header><h1>Treinos</h1><button id="new" class="btn light round" aria-label="Novo treino"><svg><use href="#i-novo"/></svg></button></header>
   <div id="week"></div>
   <p id="week-msg" class="hint">Toque em um dia para planejar o treino dele.</p>
   <section id="resume" class="card" hidden>
     <p id="resume-text"></p>
-    <div class="row"><button id="resume-end" class="btn light">Finalizar</button><button id="resume-yes" class="btn light">Continuar</button><button id="resume-no" class="btn">Descartar</button></div>
+    <div class="acts"><button type="button" id="resume-end" class="act main"><svg><use href="#i-fim"/></svg><span>Finalizar</span></button><button type="button" id="resume-yes" class="act main"><svg><use href="#i-play"/></svg><span>Continuar</span></button><button type="button" id="resume-no" class="act danger"><svg><use href="#i-lixo"/></svg><span>Descartar</span></button></div>
   </section>
   <section id="safari" class="card" hidden>
     <h2>Abra no Safari</h2>
@@ -46,11 +70,6 @@
   <p id="empty" class="card" hidden>Você não tem treinos salvos. Toque em “Novo treino” para montar um.</p>
   <section id="ask" class="card" aria-live="polite" hidden></section>
   <div id="hero"></div>
-  <div class="row tools">
-    <button id="test" class="btn light">Testar aviso</button>
-    <label class="btn light switch"><input type="checkbox" id="use-gps"><span id="gps-label">GPS ligado</span></label>
-  </div>
-  <p id="test-msg" role="status"></p>
   <button id="prog-row" class="card"></button>
   <button id="extra-row" class="card"><span><b id="extra-name"></b><small id="extra-text"></small></span><svg><use href="#i-vai"/></svg></button>
   <ul id="list" class="cards"></ul>
@@ -59,8 +78,7 @@
 
 <main id="picker" class="page" hidden>
   <header><button id="picker-back" class="btn light round" aria-label="Voltar"><svg><use href="#i-volta"/></svg></button><h1>Novo treino</h1></header>
-  <button id="by-km" class="btn go">Correr uma distância</button>
-  <button id="blank" class="btn">Montar com blocos de tempo</button>
+  <div class="row duo"><button id="by-km" class="btn"><svg><use href="#i-rota"/></svg>Por distância</button><button id="blank" class="btn"><svg><use href="#i-blocos"/></svg>Por tempo</button></div>
   <h2>Ou comece por um modelo</h2>
   <p class="hint">Toque em um deles para ajustar os tempos antes de salvar.</p>
   <ul id="models" class="cards"></ul>
@@ -73,16 +91,16 @@
   <p id="km-about" class="hint"></p>
   <p class="hint">O app avisa a cada quilômetro, na metade e nos últimos 500 metros. Precisa do GPS e da tela acesa. Caminhar também conta.</p>
   <label class="field">Nome<input id="km-name" maxlength="40" autocomplete="off" placeholder="Correr"></label>
-  <button id="km-save" class="btn go">Salvar treino</button>
-  <button id="km-reset" class="btn" hidden>Voltar ao treino do plano</button>
+  <button id="km-save" class="btn go"><svg><use href="#i-ok"/></svg>Salvar</button>
+  <button id="km-reset" class="btn" hidden><svg><use href="#i-desfaz"/></svg>Voltar ao treino do plano</button>
 </main>
 
 <main id="extra" class="page" hidden>
   <header><button id="extra-back" type="button" class="btn light round" aria-label="Voltar"><svg><use href="#i-volta"/></svg></button><h1>Treino extra</h1></header>
   <p id="extra-hint" class="hint"></p>
-  <button id="free" class="btn go">Corrida livre</button>
+  <button id="free" class="btn go"><svg><use href="#i-play"/></svg>Corrida livre</button>
   <p class="hint">Só começar e finalizar. Com o GPS ligado, o app avisa a cada quilômetro.</p>
-  <button id="extra-note" class="btn">Já corri sem o app, quero anotar</button>
+  <button id="extra-note" class="btn"><svg><use href="#i-editar"/></svg>Já corri sem o app</button>
   <section id="extra-saved"><h2>Ou um treino salvo</h2><ul id="extra-list" class="cards choices"></ul></section>
 </main>
 
@@ -94,8 +112,8 @@
     <div class="pair"><label class="field">Horas<input id="man-h" inputmode="numeric" maxlength="2" autocomplete="off" placeholder="0"></label><label class="field">Minutos<input id="man-min" inputmode="numeric" maxlength="3" autocomplete="off" placeholder="0"></label></div>
     <label class="field">Distância em km, se souber<input id="man-km" inputmode="decimal" maxlength="6" autocomplete="off" placeholder="Ex.: 5,2"></label>
     <label class="field">Nome<input id="man-name" maxlength="40" autocomplete="off"></label>
-    <p id="man-err" role="alert"></p>
-    <button class="btn go">Salvar no Registro</button>
+    <p id="man-err" class="err" role="alert"></p>
+    <button class="btn go"><svg><use href="#i-ok"/></svg>Salvar</button>
   </form>
 </main>
 
@@ -115,14 +133,13 @@
     <div class="line card"><span class="lbl">Aquecer</span><span class="time" id="warmup"></span></div>
     <h2>Sequência</h2>
     <ol id="blocks"></ol>
-    <button type="button" id="add" class="btn">Adicionar bloco</button>
+    <button type="button" id="add" class="btn" aria-label="Adicionar bloco"><svg><use href="#i-novo"/></svg></button>
     <div class="line card"><span class="lbl">Repetir a sequência</span>
       <span class="step"><button type="button" id="rep-minus" class="btn light round" aria-label="Menos repetições">−</button><output id="repeats">1</output><button type="button" id="rep-plus" class="btn light round" aria-label="Mais repetições">+</button></span></div>
     <div class="line card"><span class="lbl">Desaquecer</span><span class="time" id="cooldown"></span></div>
-    <p id="err" role="alert"></p>
-    <button class="btn go">Salvar treino</button>
-    <button type="button" id="ed-reset" class="btn" hidden>Voltar ao treino do plano</button>
-    <button type="button" id="del" class="btn danger">Excluir treino</button>
+    <p id="err" class="err" role="alert"></p>
+    <button type="button" id="ed-reset" class="btn" hidden><svg><use href="#i-desfaz"/></svg>Voltar ao treino do plano</button>
+    <div class="row"><button class="btn go"><svg><use href="#i-ok"/></svg>Salvar</button><button type="button" id="del" class="btn light round" aria-label="Excluir treino"><svg><use href="#i-lixo"/></svg></button></div>
   </form>
 </main>
 
@@ -142,7 +159,7 @@
   <h2>Programas prontos</h2>
   <p class="hint">Sem data marcada: o próximo treino espera por você. São pontos de partida gerais. Se você sente dor ou tem problema de saúde, fale antes com um médico.</p>
   <ul id="prog-models" class="cards"></ul>
-  <button id="prog-blank" class="btn">Montar do zero</button>
+  <button id="prog-blank" class="btn"><svg><use href="#i-novo"/></svg>Montar do zero</button>
 </main>
 
 <main id="program" class="page" hidden>
@@ -150,9 +167,7 @@
   <section class="card">
     <p id="prog-count"></p>
     <progress id="prog-bar" max="1" value="0" aria-labelledby="prog-count"></progress>
-    <button id="prog-follow" class="btn light"></button>
-    <div id="plan-row" class="row"><button id="plan-pause" class="btn light"></button><button id="plan-days" class="btn">Mudar dias</button></div>
-    <button id="plan-end" class="btn">Encerrar plano</button>
+    <div class="acts"><button type="button" id="prog-follow" class="act"><svg><use href="#i-marca"/></svg><span>Seguir</span></button><button type="button" id="plan-pause" class="act"><svg><use href="#i-pausa"/></svg><span>Pausar</span></button><button type="button" id="plan-days" class="act"><svg><use href="#i-registro"/></svg><span>Mudar dias</span></button><button type="button" id="plan-end" class="act"><svg><use href="#i-para"/></svg><span>Encerrar</span></button></div>
   </section>
   <section id="prog-days-box" class="card">
     <h2>Dias do programa</h2>
@@ -160,20 +175,20 @@
     <div id="prog-days"></div>
   </section>
   <div id="prog-weeks"></div>
-  <div class="row"><button id="prog-edit" class="btn">Editar</button><button id="prog-copy" class="btn">Duplicar</button><button id="prog-del" class="btn danger">Excluir</button></div>
+  <div class="acts"><button type="button" id="prog-edit" class="act"><svg><use href="#i-editar"/></svg><span>Editar</span></button><button type="button" id="prog-copy" class="act"><svg><use href="#i-copia"/></svg><span>Duplicar</span></button><button type="button" id="prog-del" class="act danger"><svg><use href="#i-lixo"/></svg><span>Excluir</span></button></div>
 </main>
 
 <main id="progedit" class="page" hidden>
   <header><button id="pe-back" class="btn light round" aria-label="Cancelar"><svg><use href="#i-volta"/></svg></button><h1>Programa</h1></header>
   <label class="field">Nome<input id="pe-name" maxlength="40" autocomplete="off"></label>
   <div id="pe-weeks"></div>
-  <button id="pe-add" class="btn">Adicionar semana</button>
-  <p id="pe-err" role="alert"></p>
-  <button id="pe-save" class="btn go">Salvar programa</button>
+  <button id="pe-add" class="btn"><svg><use href="#i-novo"/></svg>Semana</button>
+  <p id="pe-err" class="err" role="alert"></p>
+  <button id="pe-save" class="btn go"><svg><use href="#i-ok"/></svg>Salvar</button>
 </main>
 
 <main id="log" class="page" hidden>
-  <header><h1>Registro</h1><button id="log-add" class="btn light"><svg><use href="#i-novo"/></svg>Adicionar</button></header>
+  <header><h1>Registro</h1><button id="log-add" class="btn light round" aria-label="Anotar um treino"><svg><use href="#i-novo"/></svg></button></header>
   <div class="monthnav"><button id="log-prev" class="btn round" aria-label="Mês anterior"><svg><use href="#i-volta"/></svg></button><h2 id="log-month" aria-live="polite"></h2><button id="log-next" class="btn round" aria-label="Próximo mês"><svg><use href="#i-vai"/></svg></button></div>
   <div class="stats">
     <p class="stat main"><b id="log-count"></b> <span id="log-count-unit"></span></p>
@@ -185,7 +200,7 @@
   <section id="streets" class="card" hidden>
     <h2>Ruas nos mapas</h2>
     <p>Ligue uma vez e vale para todas as corridas. As ruas vêm do OpenStreetMap, que recebe a região da rota e o seu endereço de internet.</p>
-    <button id="streets-on" class="btn light">Mostrar ruas</button>
+    <div class="acts"><button type="button" id="streets-on" class="act"><svg><use href="#i-mapa"/></svg><span>Mostrar ruas</span></button></div>
   </section>
   <p id="streets-msg" role="status"></p>
   <ul id="log-list" class="cards"></ul>
@@ -197,22 +212,28 @@
   <section class="card">
     <h2>Conta</h2>
     <p id="acc-text"></p>
-    <button id="acc-in" class="btn light" hidden>Entrar com Google</button>
-    <button id="acc-out" class="btn" hidden>Sair</button>
-    <button id="acc-wipe" class="btn danger" hidden>Apagar os dados deste aparelho</button>
+    <button id="acc-in" class="btn" hidden><svg><use href="#i-google"/></svg>Entrar com Google</button>
+    <button id="acc-out" class="btn" hidden><svg><use href="#i-sai"/></svg>Sair</button>
+    <button id="acc-wipe" class="btn danger" hidden><svg><use href="#i-lixo"/></svg>Apagar os dados deste aparelho</button>
     <p id="acc-msg" role="status"></p>
   </section>
   <section class="card">
+    <label class="set"><span><b>GPS</b><small id="gps-label"></small></span><input type="checkbox" role="switch" id="use-gps"></label>
+    <label class="set"><span><b>Cronômetro escuro</b><small>Tende a gastar menos bateria</small></span><input type="checkbox" role="switch" id="dark"></label>
+    <div class="set"><span><b>Testar aviso</b><small>Toca o aviso duas vezes</small></span><button id="test" class="btn round" aria-label="Testar aviso"><svg><use href="#i-som"/></svg></button></div>
+    <p id="test-msg" role="status"></p>
+  </section>
+  <section class="card">
     <h2>Antes de sair para correr</h2>
-    <p>Tire o iPhone do modo silencioso, senão os avisos ficam mudos. Dê play no Spotify, volte para cá e toque em “Testar aviso” na tela Treinos: a música deve continuar por baixo do aviso.</p>
+    <p>Tire o iPhone do modo silencioso, senão os avisos ficam mudos. Dê play no Spotify, volte para cá e toque em “Testar aviso”: a música deve continuar por baixo do aviso.</p>
     <p>O GPS só mede com a tela acesa e o Running 67 aberto. Desligue na esteira.</p>
-    <details id="diag-box" hidden><summary>Diagnóstico do som</summary><p id="diag"></p><button id="copy" class="btn">Copiar diagnóstico</button></details>
+    <details id="diag-box" hidden><summary>Diagnóstico do som</summary><p id="diag"></p><button id="copy" class="btn"><svg><use href="#i-copia"/></svg>Copiar diagnóstico</button></details>
   </section>
   <section class="card">
     <h2>Cópia de segurança</h2>
     <p>Com a conta conectada, treinos, programas, agenda, registro, rotas e ajustes ficam guardados nela. O arquivo é uma segurança a mais, e a única se você não entrar.</p>
     <p>O arquivo inclui treinos, programas, agenda, registro e rotas. Uma rota pode mostrar onde você mora: guarde em lugar privado.</p>
-    <div class="row"><button id="export" class="btn light">Salvar cópia</button><button id="import" class="btn">Restaurar cópia</button></div>
+    <div class="acts"><button type="button" id="export" class="act"><svg><use href="#i-baixa"/></svg><span>Salvar cópia</span></button><button type="button" id="import" class="act"><svg><use href="#i-carrega"/></svg><span>Restaurar cópia</span></button></div>
     <input id="import-file" type="file" accept="application/json,.json" hidden>
     <p id="backup-msg" role="status"></p>
   </section>
@@ -221,7 +242,7 @@
     <p>No iPhone, abra no Safari, toque em Compartilhar e em “Adicionar à Tela de Início”. No Android, abra o menu do Chrome e toque em “Instalar app”.</p>
     <p>Instale antes de começar a registrar: o app instalado guarda os dados separado do navegador, e o Safari pode apagar os dados de um site que você fica dias sem abrir.</p>
   </section>
-  <p id="version">Versão 16</p>
+  <p id="version">Versão 17</p>
 </main>
 
 <button id="mini" hidden><span><b id="mini-phase"></b><small id="mini-next">Voltar ao timer</small></span><span id="mini-clock"></span></button>
@@ -236,11 +257,11 @@
   <div id="flash"></div>
   <div class="top"><span id="round"></span><span id="left"></span></div>
   <div id="panel">
-    <i id="level"></i>
-    <div class="mid" id="mid">
+    <div id="mid">
       <p id="phase"></p>
       <p id="clock" role="timer"></p>
       <p id="next"></p>
+      <span class="bar"><i id="level"></i></span>
     </div>
   </div>
   <p id="gps-msg" role="status"></p>
@@ -248,14 +269,11 @@
   <div id="gps" class="stats" hidden><p class="stat"><b id="gps-km">0,00</b> <span id="gps-unit">km</span></p><p class="stat"><b id="gps-pace">–</b> <span>min/km</span></p></div>
   <div id="pl-strip" class="strip"><i id="head"></i></div>
   <div id="controls">
-    <div class="row"><button id="prev" class="btn">Voltar bloco</button><button id="skip" class="btn">Pular bloco</button></div>
-    <button id="by-time" class="btn" hidden>Sem GPS: completar por tempo</button>
-    <button id="end" class="btn go big" hidden>Finalizar treino</button>
-    <div class="row"><button id="end-plan" class="btn" hidden>Finalizar sem o tempo extra</button><button id="pause" class="btn light big">Pausar</button></div>
-    <button id="see-log" class="btn" hidden>Ver registro de corridas</button>
-    <div class="row"><button id="stop" class="btn">Encerrar</button><button id="browse" class="btn">Ver treinos</button><button id="lock" class="btn">Travar tela</button></div>
+    <div class="acts"><button type="button" id="prev" class="act" aria-label="Voltar bloco"><svg><use href="#i-antes"/></svg><span>Voltar</span></button><button type="button" id="skip" class="act" aria-label="Pular bloco"><svg><use href="#i-pula"/></svg><span>Pular</span></button><button type="button" id="stop" class="act"><svg><use href="#i-para"/></svg><span>Encerrar</span></button><button type="button" id="end-plan" class="act" aria-label="Finalizar sem o tempo extra" hidden><svg><use href="#i-fim"/></svg><span>Sem o extra</span></button><button type="button" id="browse" class="act" aria-label="Ver treinos"><svg><use href="#i-treinos"/></svg><span>Treinos</span></button><button type="button" id="lock" class="act" aria-label="Travar tela"><svg><use href="#i-trava"/></svg><span>Travar</span></button><button type="button" id="see-log" class="act" aria-label="Ver registro de corridas" hidden><svg><use href="#i-registro"/></svg><span>Registro</span></button></div>
+    <button id="by-time" class="btn" hidden><svg><use href="#i-relogio"/></svg>Sem GPS: completar por tempo</button>
+    <div class="row"><button id="pause" class="btn go big"><svg><use href="#i-pausa"/></svg><span>Pausar</span></button><button id="end" class="btn go" hidden><svg><use href="#i-fim"/></svg>Finalizar</button></div>
   </div>
-  <div id="locked"><button id="unlock"><i><svg><use href="#i-trava"/></svg></i><span>Segure 2 segundos para destravar</span></button></div>
+  <div id="locked"><button id="unlock" aria-label="Segure 2 segundos para destravar"><i><svg><use href="#i-trava"/></svg></i><span>Segure 2 segundos</span></button></div>
 </main>
 <dialog id="choose" aria-labelledby="choose-title"><h2 id="choose-title"></h2><p id="choose-text"></p><div id="choose-options"></div></dialog>
 <script type="module" src="app.js"></script>
